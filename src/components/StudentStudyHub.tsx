@@ -28,9 +28,11 @@ import {
   persistStudentLog,
 } from '../services/lectureStore';
 import {
+  getAvailableSubjects,
   getDeckById,
   getMainDecks,
   getTestsForChapter,
+  type MathSubject,
 } from '../services/materialsService';
 import type {
   AdaptiveProblem,
@@ -70,16 +72,26 @@ export function StudentStudyHub({
   myLogs,
   initialTab = 'worksheet',
 }: StudentStudyHubProps) {
-  const mainDecks = useMemo(() => getMainDecks(), []);
+  const availableSubjects = useMemo(() => getAvailableSubjects(), []);
+  const initialDeck = useMemo(
+    () =>
+      getDeckById(room?.activeDeckId || sessions[0]?.deckId) ??
+      getMainDecks()[0] ??
+      null,
+    [room?.activeDeckId, sessions]
+  );
+  const [selectedSubject, setSelectedSubject] = useState<MathSubject>(
+    () => (initialDeck?.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ')
+  );
+  const mainDecks = useMemo(
+    () => getMainDecks(selectedSubject),
+    [selectedSubject]
+  );
   const [subTab, setSubTab] = useState<'worksheet' | 'practice'>(initialTab);
 
   // Worksheet, Tests & Linked Notes state
   const [selectedDeckId, setSelectedDeckId] = useState<string>(
-    () =>
-      room?.activeDeckId ||
-      sessions[0]?.deckId ||
-      mainDecks[0]?.id ||
-      'm1-ch1-s1'
+    () => initialDeck?.id || 'm1-ch1-s1'
   );
   const [pdfMode, setPdfMode] = useState<MaterialViewMode>('question');
   const [wsPage, setWsPage] = useState<number>(
@@ -127,8 +139,8 @@ export function StudentStudyHub({
   );
 
   const chapterTests = useMemo(
-    () => getTestsForChapter(activeDeck?.chapter ?? 1),
-    [activeDeck?.chapter]
+    () => getTestsForChapter(activeDeck?.chapter ?? 1, selectedSubject),
+    [activeDeck?.chapter, selectedSubject]
   );
 
   const activeTestList =
@@ -235,6 +247,7 @@ export function StudentStudyHub({
     try {
       const text = commentText.trim();
       const aiHint = await generateCommentHint({
+        subject: selectedSubject,
         deckTitle: activeDeck.title,
         chapter: activeDeck.chapter,
         topic,
@@ -324,6 +337,7 @@ export function StudentStudyHub({
     setGeneratingProblems(true);
     try {
       const next = await generateSimilarProblemsForPage({
+        subject: selectedSubject,
         chapter: activeDeck.chapter,
         deckId: activeDeck.id,
         deckTitle: activeDeck.title,
@@ -404,7 +418,31 @@ export function StudentStudyHub({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex items-center gap-1 bg-indigo-50 border border-indigo-200 p-0.5 rounded-lg">
+            {availableSubjects.map((subj) => (
+              <button
+                key={subj}
+                type="button"
+                onClick={() => {
+                  setSelectedSubject(subj);
+                  const first = getMainDecks(subj)[0];
+                  if (first) {
+                    setSelectedDeckId(first.id);
+                    setWsPage(1);
+                    setSelectedTestId('');
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer ${
+                  selectedSubject === subj
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-indigo-800 hover:bg-indigo-100'
+                }`}
+              >
+                {subj}
+              </button>
+            ))}
+          </div>
           <select
             value={selectedDeckId}
             onChange={(e) => {
@@ -593,6 +631,7 @@ export function StudentStudyHub({
 
             {showPrereqDrawer && (
               <PrerequisiteFollowUpCard
+                subject={selectedSubject}
                 chapter={activeDeck?.chapter ?? 1}
                 topicText={prereqTopicHint || currentTopicForPage}
                 onClose={() => setShowPrereqDrawer(false)}
@@ -965,6 +1004,7 @@ export function StudentStudyHub({
           {/* Right: Prerequisite Follow-Up + Generated Adaptive Problems */}
           <div className="lg:col-span-8 space-y-4">
             <PrerequisiteFollowUpCard
+              subject={selectedSubject}
               chapter={activeDeck?.chapter ?? 1}
               topicText={
                 prereqTopicHint || weakLogs[0]?.topic || activeDeck?.title || ''

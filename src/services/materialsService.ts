@@ -2,8 +2,11 @@ import manifestData from '../data/materialsManifest.json';
 import testsManifestData from '../data/testsManifest.json';
 import type { DeckInfo, MaterialsManifest, SlideMetadata } from '../types';
 
+export type MathSubject = '数学Ⅰ' | '数学Ⅱ';
+
 export interface LinkedTestItem {
   id: string;
+  subject?: MathSubject;
   kind: 'test10min' | 'evaltest';
   no: number;
   chapter: number;
@@ -25,23 +28,29 @@ export function getAllDecks(): DeckInfo[] {
   return manifest.decks ?? [];
 }
 
-export function getMainDecks(): DeckInfo[] {
-  return getAllDecks().filter((d) => !d.isShikou);
+export function getAvailableSubjects(): MathSubject[] {
+  const set = new Set<MathSubject>();
+  for (const d of getAllDecks()) {
+    if (d.subject === '数学Ⅱ') set.add('数学Ⅱ');
+    else set.add('数学Ⅰ');
+  }
+  const list = Array.from(set);
+  return list.length > 0 ? list : ['数学Ⅰ'];
+}
+
+export function getDecksBySubject(subject: MathSubject): DeckInfo[] {
+  return getAllDecks().filter((d) => (d.subject || '数学Ⅰ') === subject);
+}
+
+export function getMainDecks(subject?: MathSubject): DeckInfo[] {
+  return getAllDecks().filter(
+    (d) => !d.isShikou && (!subject || (d.subject || '数学Ⅰ') === subject)
+  );
 }
 
 export function getDeckById(deckId: string | undefined | null): DeckInfo | null {
   if (!deckId) return null;
   return getAllDecks().find((d) => d.id === deckId) ?? null;
-}
-
-export function getDecksByChapter(): Map<number, DeckInfo[]> {
-  const map = new Map<number, DeckInfo[]>();
-  for (const deck of getAllDecks()) {
-    const list = map.get(deck.chapter) ?? [];
-    list.push(deck);
-    map.set(deck.chapter, list);
-  }
-  return map;
 }
 
 export function getSlideMeta(
@@ -53,48 +62,35 @@ export function getSlideMeta(
   return deck.slides[clamped - 1] ?? null;
 }
 
-export function findSlidesByWorksheetPage(
-  deck: DeckInfo | null,
-  worksheetPage: number
-): SlideMetadata[] {
-  if (!deck) return [];
-  return deck.slides.filter((s) => s.worksheetPage === worksheetPage);
-}
-
-export function findSlidesByTextbookPage(
-  deck: DeckInfo | null,
-  textbookPage: number
-): SlideMetadata[] {
-  if (!deck) return [];
-  return deck.slides.filter((s) => s.textbookPage === textbookPage);
-}
-
-export function getTestsForChapter(chapter: number): {
+export function getTestsForChapter(
+  chapter: number,
+  subject: MathSubject = '数学Ⅰ'
+): {
   tests10min: LinkedTestItem[];
   evalTests: LinkedTestItem[];
 } {
   return {
     tests10min: (testsManifest.tests10min ?? []).filter(
-      (t) => t.chapter === chapter
+      (t) => (t.subject || '数学Ⅰ') === subject && t.chapter === chapter
     ),
     evalTests: (testsManifest.evalTests ?? []).filter(
-      (t) => t.chapter === chapter
+      (t) => (t.subject || '数学Ⅰ') === subject && t.chapter === chapter
     ),
   };
 }
 
 export function getRecommendedTestsForTopic(
   chapter: number,
-  topicText: string
+  topicText: string,
+  subject: MathSubject = '数学Ⅰ'
 ): LinkedTestItem[] {
-  const { tests10min, evalTests } = getTestsForChapter(chapter);
+  const { tests10min, evalTests } = getTestsForChapter(chapter, subject);
   const all = [...tests10min, ...evalTests];
   const lower = (topicText || '').toLowerCase();
 
   const scored = all.map((t) => {
     let score = 0;
     const topicLower = t.topic.toLowerCase();
-    // Keyword overlap scoring
     const tokens = lower
       .split(/[\s・，、（）()「」]+/)
       .filter((w) => w.length >= 2);

@@ -1,7 +1,7 @@
 export interface PrerequisiteNode {
   id: string;
   title: string;
-  grade: string; // e.g. '中学3年', '中学2年', '中学1年', '数学Ⅰ 基礎'
+  grade: string;
   summary: string;
   formula: string;
   miniCheck: {
@@ -13,21 +13,23 @@ export interface PrerequisiteNode {
 }
 
 export interface TopicPrerequisiteChain {
+  subject: '数学Ⅰ' | '数学Ⅱ';
   chapter: number;
   keywords: string[];
   topicLabel: string;
   prerequisites: PrerequisiteNode[];
 }
 
-export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
-  // 第1章 数と式
+export const MATH_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
+  // ===================== 数学Ⅰ =====================
   {
+    subject: '数学Ⅰ',
     chapter: 1,
     keywords: ['多項式', '単項式', '展開', '乗法', '因数分解', 'たすき掛け'],
     topicLabel: '多項式の展開・因数分解',
     prerequisites: [
       {
-        id: 'pre-ch1-dist',
+        id: 'pre-m1-ch1-dist',
         title: '分配法則と同類項の整理',
         grade: '中学1〜2年',
         summary:
@@ -41,7 +43,7 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
         },
       },
       {
-        id: 'pre-ch1-mul',
+        id: 'pre-m1-ch1-mul',
         title: '中学の乗法公式（和と差・2乗の展開）',
         grade: '中学3年',
         summary:
@@ -58,12 +60,13 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
     ],
   },
   {
+    subject: '数学Ⅰ',
     chapter: 1,
     keywords: ['実数', '平方根', '根号', '有理化', '絶対値'],
     topicLabel: '実数・平方根・絶対値',
     prerequisites: [
       {
-        id: 'pre-ch1-sqrt',
+        id: 'pre-m1-ch1-sqrt',
         title: '平方根の基本と a√b の変形',
         grade: '中学3年',
         summary:
@@ -77,7 +80,7 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
         },
       },
       {
-        id: 'pre-ch1-abs',
+        id: 'pre-m1-ch1-abs',
         title: '数直線上の距離としての絶対値',
         grade: '中学1年',
         summary:
@@ -93,12 +96,13 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
     ],
   },
   {
+    subject: '数学Ⅰ',
     chapter: 1,
     keywords: ['不等式', '1次不等式', '連立不等式'],
     topicLabel: '1次不等式',
     prerequisites: [
       {
-        id: 'pre-ch1-ineq',
+        id: 'pre-m1-ch1-ineq',
         title: '1次方程式の移項と、負の数を掛けるときのルール',
         grade: '中学1年',
         summary:
@@ -114,15 +118,14 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
       },
     ],
   },
-
-  // 第2章 集合と論証
   {
+    subject: '数学Ⅰ',
     chapter: 2,
     keywords: ['集合', '命題', '条件', '必要', '十分', '対偶', '背理法', '論証'],
     topicLabel: '集合と命題・必要十分条件',
     prerequisites: [
       {
-        id: 'pre-ch2-set',
+        id: 'pre-m1-ch2-set',
         title: '倍数・約数と数直線での範囲表現',
         grade: '中学1年',
         summary:
@@ -136,7 +139,7 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
         },
       },
       {
-        id: 'pre-ch2-proof',
+        id: 'pre-m1-ch2-proof',
         title: '「仮定 ⇒ 結論」と反例の見つけ方',
         grade: '中学2年',
         summary:
@@ -152,15 +155,14 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
       },
     ],
   },
-
-  // 第3章 2次関数
   {
+    subject: '数学Ⅰ',
     chapter: 3,
     keywords: ['2次関数', '関数', 'グラフ', '頂点', '平方完成', '最大', '最小', '2次方程式', '判別式', '2次不等式'],
     topicLabel: '2次関数・平方完成・2次不等式',
     prerequisites: [
       {
-        id: 'pre-ch3-quad-mid',
+        id: 'pre-m1-ch3-quad-mid',
         title: '中学の y = ax² のグラフと変域',
         grade: '中学3年',
         summary:
@@ -171,11 +173,11 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
           choices: ['0', '4', '9', '-2'],
           answer: '0',
           explanation:
-            '変域に x = 0 が含まれるため、最小値は x = 0 のとき y = 0 になります（x = -2 の 4 ではありません）。',
+            '変域に x = 0 が含まれるため、最小値は x = 0 のとき y = 0 になります。',
         },
       },
       {
-        id: 'pre-ch3-complete',
+        id: 'pre-m1-ch3-complete',
         title: '平方完成のもとになる「(x + a)² の展開の逆」',
         grade: '中学3年',
         summary:
@@ -189,35 +191,20 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
             '6 の半分は 3 なので (x + 3)² を作り、余分な 3² = 9 を引いて (x + 3)² - 9 です。',
         },
       },
-      {
-        id: 'pre-ch3-eq',
-        title: '2次方程式の因数分解と解の公式',
-        grade: '中学3年',
-        summary:
-          '2次不等式やグラフと x 軸の交点では、まず ax² + bx + c = 0 の解を求める力がそのまま必要になります。',
-        formula: 'x = (-b ± √(b² - 4ac)) / 2a',
-        miniCheck: {
-          question: '2次方程式 x² - 5x + 6 = 0 の解はどれ？',
-          choices: ['x = 2, 3', 'x = -2, -3', 'x = 1, 6', 'x = -1, 6'],
-          answer: 'x = 2, 3',
-          explanation: '(x - 2)(x - 3) = 0 と因数分解できるので x = 2, 3 です。',
-        },
-      },
     ],
   },
-
-  // 第4章 図形と計量（三角比）
   {
+    subject: '数学Ⅰ',
     chapter: 4,
     keywords: ['三角比', 'sin', 'cos', 'tan', '正弦', '余弦', '図形', '計量', '面積'],
     topicLabel: '三角比・正弦定理・余弦定理',
     prerequisites: [
       {
-        id: 'pre-ch4-special-tri',
+        id: 'pre-m1-ch4-special-tri',
         title: '特別な直角三角形の辺の比（30°・60°・90° / 45°・45°・90°）',
         grade: '中学3年（三平方の定理）',
         summary:
-          '三角比（sin, cos, tan）がわからないときの一番の原因はここ！中学で習った2種類の三角定規の辺の比を頭の中で描ければ、30°・45°・60°の三角比は暗記不要で一瞬で出せます。',
+          '三角比（sin, cos, tan）がわからないときの一番の原因はここ！2種類の三角定規の辺の比を頭の中で描ければ、30°・45°・60°の三角比は暗記不要で一瞬で出せます。',
         formula: '30°, 60°, 90° ⇒ 1 : 2 : √3（斜辺が2） / 45°, 45°, 90° ⇒ 1 : 1 : √2（斜辺が√2）',
         miniCheck: {
           question: '30°・60°・90° の直角三角形で、斜辺の長さが 6 のとき、30°の向かいの辺の長さは？',
@@ -228,7 +215,7 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
         },
       },
       {
-        id: 'pre-ch4-pythagoras',
+        id: 'pre-m1-ch4-pythagoras',
         title: '三平方の定理（直角三角形の3辺の関係）',
         grade: '中学3年',
         summary:
@@ -241,31 +228,16 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
           explanation: '3² + 4² = 9 + 16 = 25 = 5² より斜辺は 5 です。',
         },
       },
-      {
-        id: 'pre-ch4-trig-def',
-        title: '直角三角形における sin・cos・tan の定義（筆記体の覚え方）',
-        grade: '数学Ⅰ 基礎',
-        summary:
-          '角θを左下、直角を右下に置いたとき、sin = 高さ/斜辺、cos = 底辺/斜辺、tan = 高さ/底辺 です。',
-        formula: 'sinθ = 高さ/斜辺,  cosθ = 底辺/斜辺,  tanθ = 高さ/底辺',
-        miniCheck: {
-          question: '斜辺 5、底辺 4、高さ 3 の直角三角形で sinθ の値はどれ？',
-          choices: ['3/5', '4/5', '3/4', '4/3'],
-          answer: '3/5',
-          explanation: 'sinθ = 高さ / 斜辺 = 3 / 5 です。',
-        },
-      },
     ],
   },
-
-  // 第5章 データの分析
   {
+    subject: '数学Ⅰ',
     chapter: 5,
     keywords: ['データ', '代表値', '平均', '中央値', '四分位', '箱ひげ', '分散', '標準偏差', '相関'],
     topicLabel: 'データの分析（四分位数・分散・相関）',
     prerequisites: [
       {
-        id: 'pre-ch5-median',
+        id: 'pre-m1-ch5-median',
         title: '平均値・中央値（メジアン）・最頻値',
         grade: '中学1年',
         summary:
@@ -279,18 +251,187 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
             '小さい順に並べると [2, 4, 5, 7, 9] なので、真ん中の 5 が中央値です。',
         },
       },
+    ],
+  },
+
+  // ===================== 数学Ⅱ =====================
+  {
+    subject: '数学Ⅱ',
+    chapter: 1,
+    keywords: ['方程式', '式と証明', '二項定理', '除法', '分数式', '複素数', '剰余', '因数定理', '高次方程式', '恒等式', '相加', '相乗'],
+    topicLabel: '方程式・式と証明（複素数・高次方程式・不等式の証明）',
+    prerequisites: [
       {
-        id: 'pre-ch5-deviation',
-        title: '偏差（平均との差）と2乗の平均',
-        grade: '数学Ⅰ 基礎',
+        id: 'pre-m2-ch1-factor',
+        title: '多項式の展開・因数分解と2次方程式の解の公式',
+        grade: '数学Ⅰ・中学3年',
         summary:
-          '分散は「平均からどれくらい散らばっているか」を表す指標で、（各値 − 平均値）を2乗してから平均をとります。',
-        formula: '分散 s² = (偏差の2乗の和) ÷ 個数、 標準偏差 s = √(分散)',
+          '高次方程式や複素数の解は、まず「2次方程式の解の公式」と「判別式 D = b² - 4ac」を自在に使えることが前提になります。',
+        formula: 'x = (-b ± √(b² - 4ac)) / 2a、  D = b² - 4ac',
         miniCheck: {
-          question: '分散が 9 のとき、標準偏差はいくら？',
-          choices: ['3', '81', '4.5', '9'],
-          answer: '3',
-          explanation: '標準偏差は分散の正の平方根なので √9 = 3 です。',
+          question: '2次方程式 x² - 4x + 5 = 0 の判別式 D = b² - 4ac の値は？',
+          choices: ['-4', '4', '36', '16'],
+          answer: '-4',
+          explanation:
+            '(-4)² - 4×1×5 = 16 - 20 = -4。D < 0 なので数学Ⅱでは虚数単位 i を使って解を表します。',
+        },
+      },
+      {
+        id: 'pre-m2-ch1-div',
+        title: '整数の割り算「割られる数 = 割る数 × 商 + 余り」',
+        grade: '小学校〜中学基礎',
+        summary:
+          '多項式の割り算や剰余の定理 P(α) = 余り は、数の割り算 A = BQ + R とまったく同じ仕組みです。',
+        formula: 'P(x) = (x - α)Q(x) + R  ⇒  x = α を代入すると P(α) = R',
+        miniCheck: {
+          question: '多項式 P(x) = x² + 3x + 1 を x - 1 で割った余り P(1) は？',
+          choices: ['5', '1', '-1', '3'],
+          answer: '5',
+          explanation: '剰余の定理より x = 1 を代入すると 1² + 3(1) + 1 = 5 です。',
+        },
+      },
+    ],
+  },
+  {
+    subject: '数学Ⅱ',
+    chapter: 2,
+    keywords: ['図形と方程式', '直線', '円', '軌跡', '領域', '内分', '外分', '距離', '接線'],
+    topicLabel: '図形と方程式（点と直線・円・軌跡と領域）',
+    prerequisites: [
+      {
+        id: 'pre-m2-ch2-line',
+        title: '1次関数のグラフと傾き・切片',
+        grade: '中学2年',
+        summary:
+          '直線の方程式・平行条件（傾きが等しい）・垂直条件（傾きの積が -1）は、中学の y = mx + n の理解が土台です。',
+        formula: '2点を通る傾き m = (y₂ - y₁) / (x₂ - x₁)、 垂直 ⇔ m₁m₂ = -1',
+        miniCheck: {
+          question: '直線 y = 2x + 3 に平行で、点 (0, -1) を通る直線はどれ？',
+          choices: ['y = 2x - 1', 'y = -2x - 1', 'y = (1/2)x - 1', 'y = 2x + 1'],
+          answer: 'y = 2x - 1',
+          explanation: '平行なので傾きは同じ 2、切片が -1 より y = 2x - 1 です。',
+        },
+      },
+      {
+        id: 'pre-m2-ch2-dist',
+        title: '三平方の定理から導く「2点間の距離」と「円の方程式」',
+        grade: '中学3年',
+        summary:
+          '座標平面の2点間の距離や円 (x-a)² + (y-b)² = r² は、実はそのまま三平方の定理（横² + 縦² = 斜辺²）の式です！',
+        formula: '距離 = √((x₂ - x₁)² + (y₂ - y₁)²)、  円: (x - a)² + (y - b)² = r²',
+        miniCheck: {
+          question: '原点 (0, 0) と点 (3, 4) の距離はいくら？',
+          choices: ['5', '7', '√7', '25'],
+          answer: '5',
+          explanation: '√(3² + 4²) = √25 = 5 です。',
+        },
+      },
+    ],
+  },
+  {
+    subject: '数学Ⅱ',
+    chapter: 3,
+    keywords: ['三角関数', '弧度法', 'ラジアン', '加法定理', '倍角', '合成', 'sin', 'cos', 'tan'],
+    topicLabel: '三角関数（弧度法・グラフ・加法定理・合成）',
+    prerequisites: [
+      {
+        id: 'pre-m2-ch3-trig1',
+        title: '数学Ⅰの三角比（単位円と 0°〜180° の sin, cos, tan）',
+        grade: '数学Ⅰ（第4章）',
+        summary:
+          '三角関数は、数学Ⅰの三角比を 360° 以上や負の角へ拡張したものです。単位円上で「x座標 = cosθ、y座標 = sinθ」と見るのがカギ！',
+        formula: 'sin²θ + cos²θ = 1,  tanθ = sinθ / cosθ',
+        miniCheck: {
+          question: 'cos 120° の値はどれ？',
+          choices: ['-1/2', '1/2', '-√3/2', '√3/2'],
+          answer: '-1/2',
+          explanation: '120° は第2象限なので x座標（cos）は負になり、-cos 60° = -1/2 です。',
+        },
+      },
+      {
+        id: 'pre-m2-ch3-special-tri',
+        title: '特別な直角三角形の辺の比（1 : 2 : √3 と 1 : 1 : √2）',
+        grade: '中学3年（三平方の定理）',
+        summary:
+          '三角比・三角関数の値（π/6, π/4, π/3 など）で詰まったら、まず中学の2種類の三角定規の辺の比に戻りましょう！',
+        formula: '30°(π/6)・60°(π/3) ⇒ 1 : 2 : √3 / 45°(π/4) ⇒ 1 : 1 : √2',
+        miniCheck: {
+          question: '45°・45°・90° の直角三角形で、等しい2辺が 1 のとき、斜辺の長さは？',
+          choices: ['√2', '2', '√3', '1/2'],
+          answer: '√2',
+          explanation: '三平方の定理 1² + 1² = 2 より、斜辺は √2（辺の比 1 : 1 : √2）です。',
+        },
+      },
+    ],
+  },
+  {
+    subject: '数学Ⅱ',
+    chapter: 4,
+    keywords: ['指数', '対数', 'log', '累乗根', '常用対数'],
+    topicLabel: '指数関数・対数関数',
+    prerequisites: [
+      {
+        id: 'pre-m2-ch4-exp',
+        title: '中学の指数法則（掛け算は足し算、累乗は掛け算）',
+        grade: '中学1〜2年',
+        summary:
+          '指数が 0 や負の数、分数（a^(1/2) = √a）に拡張されても、中学で習った指数法則はそのまま成り立ちます。',
+        formula: 'aᵐ × aⁿ = aᵐ⁺ⁿ,  (aᵐ)ⁿ = aᵐⁿ,  a⁰ = 1,  a⁻ⁿ = 1/aⁿ',
+        miniCheck: {
+          question: '2³ × 2² の値はどれ？',
+          choices: ['32（= 2⁵）', '64（= 2⁶）', '16（= 2⁴）', '12'],
+          answer: '32（= 2⁵）',
+          explanation: '指数を足して 2^(3+2) = 2⁵ = 32 です。',
+        },
+      },
+      {
+        id: 'pre-m2-ch4-log-def',
+        title: '対数 log は「何乗したらその数になるか」の言い換え',
+        grade: '数学Ⅱ 基礎',
+        summary:
+          'log₂ 8 = 3 は「2 を何乗したら 8 になるか？ ⇒ 3乗！」という意味。指数と対数の書き換えがすべての出発点です。',
+        formula: 'aᵖ = M  ⇔  p = logₐ M',
+        miniCheck: {
+          question: 'log₃ 9 の値はいくら？',
+          choices: ['2', '3', '1/2', '81'],
+          answer: '2',
+          explanation: '3² = 9 なので「3を2乗すると9」より log₃ 9 = 2 です。',
+        },
+      },
+    ],
+  },
+  {
+    subject: '数学Ⅱ',
+    chapter: 5,
+    keywords: ['微分', '積分', '導関数', '接線', '極大', '極小', '増減表', '定積分', '不定積分', '面積'],
+    topicLabel: '微分法と積分法（導関数・増減表・面積）',
+    prerequisites: [
+      {
+        id: 'pre-m2-ch5-rate',
+        title: '変化の割合（平均変化率）と直線の傾き',
+        grade: '中学2〜3年',
+        summary:
+          '微分係数 f\'(a) は、中学で学んだ「変化の割合 = (yの増加量)/(xの増加量)」の幅を極限まで 0 に近づけた“瞬間の傾き（接線の傾き）”です。',
+        formula: '変化の割合 = (f(b) - f(a)) / (b - a)、  (xⁿ)\' = n·xⁿ⁻¹',
+        miniCheck: {
+          question: 'y = x² で x が 1 から 3 まで増加するときの変化の割合は？',
+          choices: ['4', '8', '2', '3'],
+          answer: '4',
+          explanation: '(3² - 1²) / (3 - 1) = (9 - 1) / 2 = 4 です。',
+        },
+      },
+      {
+        id: 'pre-m2-ch5-quad',
+        title: '2次方程式の解法と 2次関数の符号判定',
+        grade: '数学Ⅰ（第3章）',
+        summary:
+          '3次関数の増減表を作るときは、微分した f\'(x) = 0（2次方程式）を解いて符号（＋／−）を調べます。',
+        formula: 'f\'(x) > 0 で増加 ↗、 f\'(x) < 0 で減少 ↘',
+        miniCheck: {
+          question: 'f(x) = x³ - 3x の導関数 f\'(x) はどれ？',
+          choices: ['3x² - 3', '3x² - 3x', 'x² - 3', '3x - 3'],
+          answer: '3x² - 3',
+          explanation: '(x³)\' = 3x²、(-3x)\' = -3 より f\'(x) = 3x² - 3 です。',
         },
       },
     ],
@@ -298,27 +439,33 @@ export const MATH1_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
 ];
 
 /**
- * Find the most relevant prerequisite chain for a given chapter and topic string.
+ * Find the most relevant prerequisite chain for a given subject, chapter, and topic string.
  */
 export function findPrerequisitesForTopic(
   chapter: number,
-  topicText: string
+  topicText: string,
+  subject: '数学Ⅰ' | '数学Ⅱ' = '数学Ⅰ'
 ): TopicPrerequisiteChain {
   const lower = (topicText || '').toLowerCase();
-  // First try exact chapter + keyword match
-  const sameChapter = MATH1_PREREQUISITE_CHAINS.filter(
-    (c) => c.chapter === chapter
+  const sameSubjectAndChapter = MATH_PREREQUISITE_CHAINS.filter(
+    (c) => c.subject === subject && c.chapter === chapter
   );
-  for (const chain of sameChapter) {
+  for (const chain of sameSubjectAndChapter) {
     if (chain.keywords.some((kw) => lower.includes(kw.toLowerCase()))) {
       return chain;
     }
   }
-  // Try cross-chapter keyword match (e.g. student types "三角比" while in another tab)
-  for (const chain of MATH1_PREREQUISITE_CHAINS) {
+  const sameSubject = MATH_PREREQUISITE_CHAINS.filter(
+    (c) => c.subject === subject
+  );
+  for (const chain of sameSubject) {
     if (chain.keywords.some((kw) => lower.includes(kw.toLowerCase()))) {
       return chain;
     }
   }
-  return sameChapter[0] ?? MATH1_PREREQUISITE_CHAINS[0];
+  return (
+    sameSubjectAndChapter[0] ??
+    sameSubject[0] ??
+    MATH_PREREQUISITE_CHAINS[0]
+  );
 }

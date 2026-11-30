@@ -65,13 +65,18 @@ export async function generateLectureNotes(
   }
 
   const ai = getGenAIClient();
+  const subject = (deck.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ') as
+    | '数学Ⅰ'
+    | '数学Ⅱ';
   const recTests = getRecommendedTestsForTopic(
     deck.chapter,
-    segments.map((s) => s.topic).join(' ')
+    segments.map((s) => s.topic).join(' '),
+    subject
   );
   const prereqChain = findPrerequisitesForTopic(
     deck.chapter,
-    segments.map((s) => s.topic).join(' ')
+    segments.map((s) => s.topic).join(' '),
+    subject
   );
 
   if (ai) {
@@ -86,7 +91,7 @@ export async function generateLectureNotes(
         transcript: seg.transcript.slice(0, 600),
       }));
 
-      const prompt = `あなたは高校数学Ⅰのベテラン教員兼書記アシスタントです。
+      const prompt = `あなたは高校${subject}のベテラン教員兼書記アシスタントです。
 以下の授業録音文字起こし・スライド進行・つまずきデータから、生徒がワークシートや10分間テストを見ながら復習しやすい、構造化された日本語の「講義記録」をJSON形式で作成してください。
 
 単元: ${deck.title}
@@ -226,6 +231,7 @@ function buildFallbackSegmentNote(seg: LectureSegment): string {
  * Generate an instant AI explanation/hint when a student posts "ここがわからない" on a note.
  */
 export async function generateCommentHint(params: {
+  subject?: '数学Ⅰ' | '数学Ⅱ';
   deckTitle: string;
   chapter?: number;
   topic: string;
@@ -234,7 +240,12 @@ export async function generateCommentHint(params: {
   questionText: string;
   transcript: string;
 }): Promise<string> {
-  const prereq = findPrerequisitesForTopic(params.chapter ?? 1, params.topic);
+  const subject = params.subject ?? '数学Ⅰ';
+  const prereq = findPrerequisitesForTopic(
+    params.chapter ?? 1,
+    params.topic,
+    subject
+  );
   const prereqSummary = prereq.prerequisites
     .slice(0, 2)
     .map((p) => `「${p.title}（${p.grade}）」(${p.formula})`)
@@ -267,6 +278,7 @@ export async function generateCommentHint(params: {
  * Generate 3 similar practice problems specifically for a selected page/topic ("このページの類題を解く").
  */
 export async function generateSimilarProblemsForPage(params: {
+  subject?: '数学Ⅰ' | '数学Ⅱ';
   chapter: number;
   deckId: string;
   deckTitle: string;
@@ -275,10 +287,11 @@ export async function generateSimilarProblemsForPage(params: {
   worksheetPage: number;
   difficulty: 'basic' | 'standard' | 'challenge';
 }): Promise<AdaptiveProblem[]> {
+  const subject = params.subject ?? (params.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ');
   const ai = getGenAIClient();
   if (ai) {
     try {
-      const prompt = `あなたは高校数学Ⅰの先生です。生徒が「このページの類題を解きたい！」と言っています。
+      const prompt = `あなたは高校${subject}の先生です。生徒が「このページの類題を解きたい！」と言っています。
 以下のページ内容にぴったり合った4択の類題を3問作成してください。
 単元: ${params.deckTitle}
 テーマ: ${params.topic}
@@ -363,6 +376,170 @@ function fmtSigned(n: number, suffix = ''): string {
   return n > 0 ? `+ ${n}${suffix}` : `- ${Math.abs(n)}${suffix}`;
 }
 
+function generateProceduralMath2Problem(
+  chapter: number,
+  deckId: string,
+  difficulty: 'basic' | 'standard' | 'challenge',
+  topicHint: string,
+  idx: number
+): AdaptiveProblem {
+  const id = `prob_m2_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+  if (chapter === 1) {
+    const items = [
+      {
+        q: '複素数 (3 + 2i) + (1 - 5i) を計算せよ。',
+        ans: '4 - 3i',
+        choices: ['4 - 3i', '4 + 7i', '2 - 3i', '4 + 3i'],
+        hints: ['実部どうし、虚部どうしを足し算します。'],
+        exp: '(3 + 1) + (2 - 5)i = 4 - 3i です。',
+      },
+      {
+        q: '多項式 P(x) = x³ - 2x² + 3x - 1 を x - 2 で割った余りを求めよ。',
+        ans: '5',
+        choices: ['5', '3', '-1', '7'],
+        hints: ['剰余の定理より、余りは P(2) に等しくなります。'],
+        exp: 'P(2) = 8 - 8 + 6 - 1 = 5 です。',
+      },
+      {
+        q: '(2 + i)(2 - i) の値を求めよ。',
+        ans: '5',
+        choices: ['5', '3', '4 - i', '4 + i'],
+        hints: ['(a + b)(a - b) = a² - b² と i² = -1 を使います。'],
+        exp: '2² - i² = 4 - (-1) = 5 です。',
+      },
+    ];
+    const p = items[idx % items.length];
+    return {
+      id, chapter, deckId, topic: topicHint || '複素数・剰余の定理', difficulty,
+      question: p.q, choices: [...p.choices].sort(() => Math.random() - 0.5),
+      answer: p.ans, hints: p.hints, explanation: p.exp, source: 'generator',
+    };
+  }
+  if (chapter === 2) {
+    const items = [
+      {
+        q: '中心 (2, -3)、半径 4 の円の方程式はどれか？',
+        ans: '(x - 2)² + (y + 3)² = 16',
+        choices: ['(x - 2)² + (y + 3)² = 16', '(x + 2)² + (y - 3)² = 16', '(x - 2)² + (y + 3)² = 4', '(x - 2)² + (y - 3)² = 16'],
+        hints: ['中心 (a, b)、半径 r の円は (x - a)² + (y - b)² = r² です。'],
+        exp: 'a = 2, b = -3, r = 4 を代入して (x - 2)² + (y + 3)² = 16 です。',
+      },
+      {
+        q: '直線 y = 3x - 1 に垂直な直線の傾きはいくらか？',
+        ans: '-1/3',
+        choices: ['-1/3', '3', '-3', '1/3'],
+        hints: ['2直線が垂直 ⇔ 傾きの積 m₁m₂ = -1 です。'],
+        exp: '3 × m = -1 より m = -1/3 です。',
+      },
+      {
+        q: '2点 A(1, 2), B(5, 6) の中点の座標は？',
+        ans: '(3, 4)',
+        choices: ['(3, 4)', '(6, 8)', '(2, 2)', '(4, 4)'],
+        hints: ['中点は x座標・y座標それぞれの平均です。'],
+        exp: '((1+5)/2, (2+6)/2) = (3, 4) です。',
+      },
+    ];
+    const p = items[idx % items.length];
+    return {
+      id, chapter, deckId, topic: topicHint || '図形と方程式', difficulty,
+      question: p.q, choices: [...p.choices].sort(() => Math.random() - 0.5),
+      answer: p.ans, hints: p.hints, explanation: p.exp, source: 'generator',
+    };
+  }
+  if (chapter === 3) {
+    const items = [
+      {
+        q: '弧度法 π/3 ラジアンは度数法で何度か？',
+        ans: '60°',
+        choices: ['60°', '30°', '45°', '120°'],
+        hints: ['π ラジアン = 180° です。'],
+        exp: '180° ÷ 3 = 60° です。',
+      },
+      {
+        q: 'sin(5π/6) の値を求めよ。',
+        ans: '1/2',
+        choices: ['1/2', '-1/2', '√3/2', '-√3/2'],
+        hints: ['5π/6 = 150° は第2象限で、y座標(sin)は正です。', '30°・60°・90°の辺の比 1:2:√3 を使いましょう。'],
+        exp: 'sin 150° = sin 30° = 1/2 です。',
+      },
+      {
+        q: 'cos(π/4) × sin(π/4) の値は？',
+        ans: '1/2',
+        choices: ['1/2', '√2/2', '1', '1/4'],
+        hints: ['45°(π/4)の直角三角形は 1:1:√2 より cos(π/4) = sin(π/4) = 1/√2 です。'],
+        exp: '(1/√2) × (1/√2) = 1/2 です。',
+      },
+    ];
+    const p = items[idx % items.length];
+    return {
+      id, chapter, deckId, topic: topicHint || '三角関数', difficulty,
+      question: p.q, choices: [...p.choices].sort(() => Math.random() - 0.5),
+      answer: p.ans, hints: p.hints, explanation: p.exp, source: 'generator',
+    };
+  }
+  if (chapter === 4) {
+    const items = [
+      {
+        q: 'log₂ 16 の値を求めよ。',
+        ans: '4',
+        choices: ['4', '8', '2', '3'],
+        hints: ['2 を何乗すると 16 になるか考えましょう。'],
+        exp: '2⁴ = 16 より log₂ 16 = 4 です。',
+      },
+      {
+        q: 'log₁₀ 2 + log₁₀ 5 の値は？',
+        ans: '1',
+        choices: ['1', '7', '10', '0'],
+        hints: ['logₐ M + logₐ N = logₐ (MN) を使います。'],
+        exp: 'log₁₀ (2 × 5) = log₁₀ 10 = 1 です。',
+      },
+      {
+        q: '8^(2/3) の値を求めよ。',
+        ans: '4',
+        choices: ['4', '2', '16', '6'],
+        hints: ['8 = 2³ なので (2³)^(2/3) を計算します。'],
+        exp: '(2³)^(2/3) = 2² = 4 です。',
+      },
+    ];
+    const p = items[idx % items.length];
+    return {
+      id, chapter, deckId, topic: topicHint || '指数関数・対数関数', difficulty,
+      question: p.q, choices: [...p.choices].sort(() => Math.random() - 0.5),
+      answer: p.ans, hints: p.hints, explanation: p.exp, source: 'generator',
+    };
+  }
+  // Chapter 5: 微分と積分
+  const items = [
+    {
+      q: 'f(x) = x³ - 3x² + 2x の導関数 f\'(x) を求めよ。',
+      ans: '3x² - 6x + 2',
+      choices: ['3x² - 6x + 2', '3x² - 3x + 2', 'x² - 6x + 2', '3x² - 6x'],
+      hints: ['(xⁿ)\' = n·xⁿ⁻¹ を各項に適用します。'],
+      exp: '3x² - 6x + 2 です。',
+    },
+    {
+      q: '定積分 ∫[0→2] 3x² dx の値を求めよ。',
+      ans: '8',
+      choices: ['8', '4', '12', '6'],
+      hints: ['3x² の不定積分は x³ です。'],
+      exp: '[x³]₀² = 2³ - 0³ = 8 です。',
+    },
+    {
+      q: '曲線 y = x² 上の点 (2, 4) における接線の傾きは？',
+      ans: '4',
+      choices: ['4', '2', '8', '1'],
+      hints: ['接線の傾きは y\' = 2x に x = 2 を代入した値です。'],
+      exp: 'y\' = 2x より x = 2 のとき 2 × 2 = 4 です。',
+    },
+  ];
+  const p = items[idx % items.length];
+  return {
+    id, chapter: 5, deckId, topic: topicHint || '微分法と積分法', difficulty,
+    question: p.q, choices: [...p.choices].sort(() => Math.random() - 0.5),
+    answer: p.ans, hints: p.hints, explanation: p.exp, source: 'generator',
+  };
+}
+
 function generateProceduralProblem(
   chapter: number,
   deckId: string,
@@ -370,6 +547,9 @@ function generateProceduralProblem(
   topicHint: string,
   idx: number
 ): AdaptiveProblem {
+  if (deckId.startsWith('m2-')) {
+    return generateProceduralMath2Problem(chapter, deckId, difficulty, topicHint, idx);
+  }
   const id = `prob_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
 
   if (chapter === 1) {

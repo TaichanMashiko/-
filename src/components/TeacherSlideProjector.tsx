@@ -30,8 +30,10 @@ import {
 import {
   formatDuration,
   getAllDecks,
+  getAvailableSubjects,
   getDeckById,
   getSlideMeta,
+  type MathSubject,
 } from '../services/materialsService';
 import type {
   DeckInfo,
@@ -78,9 +80,22 @@ export function TeacherSlideProjector({
   onJumpToReview,
 }: TeacherSlideProjectorProps) {
   const allDecks = useMemo(() => getAllDecks(), []);
-  const [selectedChapter, setSelectedChapter] = useState<number>(1);
+  const availableSubjects = useMemo(() => getAvailableSubjects(), []);
+  const initialDeck = useMemo(
+    () =>
+      getDeckById(room?.lastEndedDeckId || room?.activeDeckId) ??
+      allDecks[0] ??
+      null,
+    [allDecks, room?.activeDeckId, room?.lastEndedDeckId]
+  );
+  const [selectedSubject, setSelectedSubject] = useState<MathSubject>(
+    () => (initialDeck?.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ')
+  );
+  const [selectedChapter, setSelectedChapter] = useState<number>(
+    () => initialDeck?.chapter ?? 1
+  );
   const [selectedDeckId, setSelectedDeckId] = useState<string>(
-    () => room?.lastEndedDeckId || room?.activeDeckId || allDecks[0]?.id || ''
+    () => initialDeck?.id || ''
   );
   const [currentPage, setCurrentPage] = useState<number>(
     () => room?.currentPage || 1
@@ -129,8 +144,13 @@ export function TeacherSlideProjector({
   );
 
   const chapterDecks = useMemo(
-    () => allDecks.filter((d) => d.chapter === selectedChapter),
-    [allDecks, selectedChapter]
+    () =>
+      allDecks.filter(
+        (d) =>
+          (d.subject || '数学Ⅰ') === selectedSubject &&
+          d.chapter === selectedChapter
+      ),
+    [allDecks, selectedChapter, selectedSubject]
   );
 
   const showToast = useCallback((msg: string) => {
@@ -427,6 +447,7 @@ export function TeacherSlideProjector({
     if (deck) {
       setCustomPdfUrl(null);
       setCustomPdfTitle(null);
+      setSelectedSubject(deck.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ');
       setSelectedChapter(deck.chapter);
       setSelectedDeckId(deck.id);
       const nextStart = Math.min(
@@ -529,8 +550,38 @@ export function TeacherSlideProjector({
       {/* Deck Selection + Start/End Lecture Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Chapter & Deck Selectors */}
+          {/* Subject, Chapter & Deck Selectors */}
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 bg-indigo-50 border border-indigo-200 p-1 rounded-lg text-xs">
+              {availableSubjects.map((subj) => (
+                <button
+                  key={subj}
+                  type="button"
+                  disabled={Boolean(activeSession)}
+                  onClick={() => {
+                    setSelectedSubject(subj);
+                    const first = allDecks.find(
+                      (d) => (d.subject || '数学Ⅰ') === subj
+                    );
+                    if (first) {
+                      setCustomPdfUrl(null);
+                      setCustomPdfTitle(null);
+                      setSelectedChapter(first.chapter);
+                      setSelectedDeckId(first.id);
+                      setCurrentPage(1);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-md font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                    selectedSubject === subj
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-indigo-800 hover:bg-indigo-100'
+                  }`}
+                >
+                  {subj}
+                </button>
+              ))}
+            </div>
+
             <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs">
               {[1, 2, 3, 4, 5].map((ch) => (
                 <button
@@ -539,7 +590,11 @@ export function TeacherSlideProjector({
                   disabled={Boolean(activeSession)}
                   onClick={() => {
                     setSelectedChapter(ch);
-                    const first = allDecks.find((d) => d.chapter === ch);
+                    const first = allDecks.find(
+                      (d) =>
+                        (d.subject || '数学Ⅰ') === selectedSubject &&
+                        d.chapter === ch
+                    );
                     if (first) {
                       setCustomPdfUrl(null);
                       setCustomPdfTitle(null);

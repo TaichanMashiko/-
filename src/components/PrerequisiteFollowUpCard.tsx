@@ -12,17 +12,19 @@ import {
 } from '../data/mathPrerequisites';
 
 interface PrerequisiteFollowUpCardProps {
+  subject?: '数学Ⅰ' | '数学Ⅱ';
   chapter: number;
   topicText: string;
   onClose?: () => void;
 }
 
 export function PrerequisiteFollowUpCard({
+  subject = '数学Ⅰ',
   chapter,
   topicText,
   onClose,
 }: PrerequisiteFollowUpCardProps) {
-  const chain = findPrerequisitesForTopic(chapter, topicText);
+  const chain = findPrerequisitesForTopic(chapter, topicText, subject);
   const [selectedMap, setSelectedMap] = useState<Record<string, string>>({});
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>({});
   const [expandedId, setExpandedId] = useState<string>(
