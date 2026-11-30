@@ -209,11 +209,12 @@ export function StudentView({
         setRoom(parseRoomSnapshotData(roomId, snap.data()));
       },
       (error) => {
+        const code = (error as { code?: string })?.code || '';
         try {
           handleFirestoreError(error, OperationType.GET, roomPath);
         } catch {
           showFeedback(
-            'ルーム状態の同期に失敗しました。再読み込みしてください。',
+            `ルーム状態の同期に失敗しました${code ? ` (${code})` : ''}。再読み込みしてください。`,
             true
           );
         }
