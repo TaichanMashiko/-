@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   FileText,
+  Lightbulb,
   Maximize2,
   MessageSquare,
   RefreshCw,
@@ -24,6 +25,7 @@ import {
   persistLectureSession,
   persistNoteComment,
   persistStudentLog,
+  subscribeSlideKnowhow,
   toggleNoteCommentResolved,
 } from '../services/lectureStore';
 import { getDeckById, getSlideMeta } from '../services/materialsService';
@@ -31,6 +33,7 @@ import type {
   LectureSession,
   MessageData,
   NoteComment,
+  SlideKnowhow,
   UserRole,
 } from '../types';
 import { RichLectureNoteView } from './RichLectureNoteView';
@@ -83,8 +86,14 @@ export function LectureArchiveDashboard({
   const [upgradedMap, setUpgradedMap] = useState<
     Record<string, LectureSession>
   >({});
+  const [knowhowList, setKnowhowList] = useState<SlideKnowhow[]>([]);
+  const [showKnowhow, setShowKnowhow] = useState(false);
 
   const autoUpgradedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    return subscribeSlideKnowhow(roomId, setKnowhowList);
+  }, [roomId]);
 
   const resolvedSessions = useMemo(
     () => sessions.map((s) => upgradedMap[s.id] ?? s),
@@ -186,7 +195,8 @@ export function LectureArchiveDashboard({
       const generated = await generateLectureNotes(
         deck,
         session.segments,
-        sessionMsgs
+        sessionMsgs,
+        roomId
       );
       const updated: LectureSession = {
         ...session,
@@ -408,6 +418,10 @@ export function LectureArchiveDashboard({
             <RichLectureNoteView
               session={openSession}
               onPracticeTopic={onPracticeTopic}
+              onSessionUpdated={(updated) => {
+                setUpgradedMap((prev) => ({ ...prev, [updated.id]: updated }));
+                onSessionUpdated?.(updated);
+              }}
             />
           ) : (
             <p className="text-sm text-slate-700">{openSession.summary}</p>
@@ -609,6 +623,47 @@ export function LectureArchiveDashboard({
                 #{tag}
               </button>
             ))}
+          </div>
+        )}
+
+        {/* Accumulated Slide Improvement Know-how Banner */}
+        {knowhowList.length > 0 && (
+          <div className="pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowKnowhow((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-bold cursor-pointer"
+            >
+              <Lightbulb className="w-3.5 h-3.5 text-amber-500" />
+              <span>
+                蓄積されたスライド改善ノウハウ（{knowhowList.length}件・今後の講義資料に自動反映）
+              </span>
+            </button>
+            {showKnowhow && (
+              <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {knowhowList.slice(0, 8).map((kh) => (
+                  <div
+                    key={kh.id}
+                    className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-amber-800 font-semibold">
+                      <span className="truncate">
+                        {kh.subject} / {kh.slideTitle}
+                      </span>
+                      <span className="shrink-0">
+                        {new Date(kh.createdAtMs).toLocaleDateString('ja-JP')}
+                      </span>
+                    </div>
+                    <p className="font-bold text-slate-900 leading-relaxed">
+                      💡 {kh.guidelineRule}
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      つまずき: {kh.studentQuestionSummary}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

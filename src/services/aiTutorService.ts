@@ -5,20 +5,29 @@ import type {
   LectureSegment,
   MessageData,
   RichLectureNote,
+  SlideKnowhow,
+  SlideQaMessage,
   StudentLearningLog,
 } from '../types';
+import { fetchSlideKnowhowForPrompt } from './lectureStore';
 import { getRecommendedTestsForTopic } from './materialsService';
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 async function callServerGemini(
   prompt: string,
-  jsonMode = false
+  jsonMode = false,
+  imageBase64?: string
 ): Promise<string> {
   const res = await fetch('/api/gemini', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, jsonMode, model: GEMINI_MODEL }),
+    body: JSON.stringify({
+      prompt,
+      jsonMode,
+      model: GEMINI_MODEL,
+      ...(imageBase64 ? { imageBase64, imageMimeType: 'image/jpeg' } : {}),
+    }),
   });
   const data = (await res.json().catch(() => ({}))) as {
     text?: string;
@@ -38,7 +47,8 @@ async function callServerGemini(
 export async function generateLectureNotes(
   deck: DeckInfo,
   segments: LectureSegment[],
-  sessionMessages: MessageData[] = []
+  sessionMessages: MessageData[] = [],
+  roomId?: string
 ): Promise<{
   summary: string;
   keyPoints: string[];
@@ -106,12 +116,23 @@ export async function generateLectureNotes(
       kind: m.kind,
     }));
 
+  const knowhowItems = await fetchSlideKnowhowForPrompt(roomId);
+  const knowhowBlock =
+    knowhowItems.length > 0
+      ? `\n【過去の生徒のつまずきから蓄積されたスライド作成ノウハウ（今後のスライド方針として必ず反映すること）】\n${knowhowItems
+          .map(
+            (k, i) =>
+              `${i + 1}. [${k.subject} ${k.slideTitle}] ${k.guidelineRule}（つまずき例: ${k.studentQuestionSummary}）`
+          )
+          .join('\n')}\n`
+      : '';
+
   let aiErrorMsg = '';
 
   try {
     const prompt = `あなたは高校${subject}の最高峰のカリスマ教員兼・教材編集者です。
 生徒が「授業を忘れてしまっても、この資料だけを読めば授業を思い出し、自力でワークシートやテストの問題を解ける」レベルの、圧倒的にわかりやすい自習用講義資料を JSON で作成してください。
-
+${knowhowBlock}
 【絶対厳守ルール】
 1. 音声認識の生の文字起こしには「じゃあ行きます」「チーター（θの誤変換）」「コサインAが3/2（計算途中の言い間違い等）」のような話し言葉や誤変換が含まれます。**生の文字起こしを絶対にそのまま転記せず**、数学的に正しく精査・清書した教科書・参考書レベルの美しい日本語に書き直してください。
 2. スライド本文・教科書ページ・ワークシートページ・生徒のつまずき回数・生徒の質問を統合し、つまずきや質問が多かった箇所は \`highConfusion: true\` にして、途中式を1行も省略しない超ていねいな \`steps\` と前提知識 \`tip\` を書いてください。
@@ -1129,4 +1150,172 @@ ${weakSummary || `第${chapter}章の基本復習`}
       i
     )
   );
+}
+
+/**
+ * Interactive multi-turn explanation for a specific circled/selected region on a lecture slide.
+ */
+export async function explainConfusedSlideRegion(params: {
+  subject: string;
+  deckTitle: string;
+  slideBadge: string;
+  slideTitle: string;
+  slideFullContext: string;
+  selectedExcerpt: string;
+  userQuestion: string;
+  history: SlideQaMessage[];
+  croppedImageBase64?: string;
+}): Promise<string> {
+  const historyText =
+    params.history.length > 0
+      ? params.history
+          .map((m) => `${m.role === 'student' ? '生徒' : 'AI先生'}: ${m.text}`)
+          .join('\n')
+      : '（これが最初の質問）';
+
+  const prompt = `あなたは高校${params.subject}の生徒に寄り添う超わかりやすい個別指導の先生です。
+生徒が講義スライドのわかりづらい部分を四角く囲んで質問してくれました。
+生徒が「なるほど！わかった！」と心から納得するまで、やさしく段階的に解説してください。
+
+【ルール】
+1. いきなり難しい専門用語を使わず、囲んだ箇所の「なぜそうなるのか」「途中式で何が起きているのか」をかみ砕いて説明する。
+2. 必要に応じて具体例（小さな数字を入れてみる等）やイメージ図的な言葉のたとえを使う。
+3. 数式は必ず LaTeX 記法（インライン $...$、独立数式 $$...$$）で書く。
+4. 1回の返答はスマホ・PCで読みやすい長さ（3〜6段落、箇条書き活用）にまとめる。
+5. 最後に「この説明でピンときましたか？まだモヤモヤする箇所があればそのまま聞いてください！」と一言添える。
+
+【単元・スライド情報】
+- 単元: ${params.subject} ${params.deckTitle}
+- スライド: ${params.slideBadge} / ${params.slideTitle}
+- スライド全体の内容:
+${params.slideFullContext}
+
+【生徒が四角く囲んで指定した箇所】
+${params.selectedExcerpt || '（添付画像の囲んだ部分を参照）'}
+
+【これまでの対話履歴】
+${historyText}
+
+【今回の生徒の質問】
+${params.userQuestion}`;
+
+  return callServerGemini(prompt, false, params.croppedImageBase64);
+}
+
+export type SlideTargetKind =
+  | 'cover'
+  | 'section'
+  | 'example'
+  | 'qa'
+  | 'formulaGuide'
+  | 'summary';
+
+/**
+ * Once the student clicks "納得した", rebuild the target slide data using the
+ * dialogue that helped them understand AND extract reusable slide-design know-how.
+ */
+export async function rebuildSlideAndExtractKnowhow(params: {
+  roomId: string;
+  subject: string;
+  chapter: number;
+  deckTitle: string;
+  slideTitle: string;
+  targetKind: SlideTargetKind;
+  originalItem: unknown;
+  confusedExcerpt: string;
+  dialogue: SlideQaMessage[];
+}): Promise<{
+  improvedItem: Record<string, unknown> | null;
+  knowhow: SlideKnowhow;
+}> {
+  const dialogueText = params.dialogue
+    .map((m) => `${m.role === 'student' ? '生徒' : 'AI先生'}: ${m.text}`)
+    .join('\n');
+
+  const schemaHint: Record<SlideTargetKind, string> = {
+    cover: `{ "learningGoal": "改善した学習目標", "comprehensionOverview": "改善した復習アドバイス" }`,
+    section: `{ "id": "元のidを維持", "title": "見出し", "importance": 3, "kind": "元のkindを維持", "highConfusion": true, "textbookPage": 元の値, "worksheetPage": 元の値, "content": "納得につながったかみ砕いた解説本文（簡潔に）", "steps": ["省略なしのStep 1", "Step 2", "..."], "formula": "必要なら数式（$$...$$）", "caution": "つまずきポイントの注意点", "tip": "納得の決め手になったコツ・イメージ" }`,
+    example: `{ "title": "例題タイトル", "textbookPage": 元の値, "worksheetPage": 元の値, "problem": "問題文", "approach": "最初の一手・考え方", "solutionSteps": ["Step 1: 途中式と理由", "Step 2: ..."], "finalAnswer": "最終解答", "commonMistake": "やりがちなミス" }`,
+    qa: `{ "studentQuestion": "疑問", "answer": "納得につながった明快な回答" }`,
+    formulaGuide: `{ "items": [ { "condition": "この形のとき", "formula": "$公式$", "note": "使い分けのコツ" } ] }`,
+    summary: `{ "summaryPoints": ["ポイント1", "ポイント2", "..."], "nextStudyAction": "次にやるべきこと" }`,
+  };
+
+  const prompt = `あなたは高校${params.subject}の教材編集長です。
+生徒が講義スライドのわかりづらい部分を質問し、以下の対話を通じてついに納得しました。
+
+【タスク1: スライドを作り直す】
+納得に至るまでの過程（どのたとえ・途中式・言い換えが効いたか）を活かして、元のスライドデータをよりわかりやすく作り直してください。
+※1枚のスライドの情報量が多すぎないように、要点を絞ってスッキリ構造化してください。
+※数式は LaTeX 記法（$...$ / $$...$$）を使い、JSON内のバックスラッシュは二重エスケープ（\\\\frac, \\\\sin 等）してください。
+
+【タスク2: 今後のスライド方針のノウハウを抽出する】
+今回のつまずきと納得の過程から、今後の別単元・別授業のスライド自動生成でも活かせる汎用的な「スライド作成ノウハウ（ルール）」を1〜2文で抽出してください。
+
+【対象スライド情報】
+- 単元: ${params.subject} ${params.deckTitle}
+- スライド種別: ${params.targetKind}
+- スライド名: ${params.slideTitle}
+- 元のスライドデータ(JSON):
+${JSON.stringify(params.originalItem, null, 2)}
+
+【生徒がわかりづらいと囲んだ部分】
+${params.confusedExcerpt}
+
+【生徒が納得するまでの対話履歴】
+${dialogueText}
+
+以下のJSON形式のみで返答してください:
+{
+  "improvedItem": ${schemaHint[params.targetKind]},
+  "knowhow": {
+    "studentQuestionSummary": "生徒が何につまずいたか（1文）",
+    "effectiveExplanationSummary": "どんな説明・ステップで納得できたか（1文）",
+    "guidelineRule": "今後のスライド作成時に必ず守るべき改善ノウハウ（具体的かつ簡潔に1〜2文）"
+  }
+}`;
+
+  const raw = await callServerGemini(prompt, true);
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  let improvedItem: Record<string, unknown> | null = null;
+  let khRaw: Record<string, unknown> = {};
+
+  if (jsonMatch) {
+    const parsed = JSON.parse(jsonMatch[0]) as {
+      improvedItem?: Record<string, unknown>;
+      knowhow?: Record<string, unknown>;
+    };
+    if (parsed.improvedItem && typeof parsed.improvedItem === 'object') {
+      improvedItem = parsed.improvedItem;
+    }
+    if (parsed.knowhow && typeof parsed.knowhow === 'object') {
+      khRaw = parsed.knowhow;
+    }
+  }
+
+  const firstStudentQ =
+    params.dialogue.find((m) => m.role === 'student')?.text ??
+    params.confusedExcerpt;
+
+  const knowhow: SlideKnowhow = {
+    id: `kh_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    roomId: params.roomId,
+    subject: params.subject,
+    chapter: params.chapter,
+    deckTitle: params.deckTitle,
+    slideTitle: params.slideTitle,
+    confusedExcerpt: params.confusedExcerpt.slice(0, 200),
+    studentQuestionSummary:
+      String(khRaw.studentQuestionSummary || '').trim() ||
+      firstStudentQ.slice(0, 120),
+    effectiveExplanationSummary:
+      String(khRaw.effectiveExplanationSummary || '').trim() ||
+      '途中式と理由を段階的に補足することで理解が深まった。',
+    guidelineRule:
+      String(khRaw.guidelineRule || '').trim() ||
+      '式変形や公式の適用理由を省略せず、具体例や図的イメージを添えて説明する。',
+    createdAtMs: Date.now(),
+  };
+
+  return { improvedItem, knowhow };
 }

@@ -430,7 +430,8 @@ export function TeacherSlideProjector({
     const generated = await generateLectureNotes(
       activeDeck,
       enrichedSegments,
-      sessionMessages
+      sessionMessages,
+      roomId
     );
 
     const finalized: LectureSession = {

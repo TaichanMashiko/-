@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -14,12 +15,15 @@ import { db } from '../firebase';
 import type {
   LectureSession,
   NoteComment,
+  SlideKnowhow,
   StudentLearningLog,
 } from '../types';
 
 const SESSIONS_LS_PREFIX = 'classpulse_sessions_v1_';
 const COMMENTS_LS_PREFIX = 'classpulse_comments_v1_';
 const LOGS_LS_PREFIX = 'classpulse_student_logs_v1_';
+const KNOWHOW_LS_PREFIX = 'classpulse_slide_knowhow_v1_';
+const KNOWHOW_GLOBAL_KEY = 'classpulse_slide_knowhow_global_v1';
 
 function safeJsonParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -376,4 +380,148 @@ export async function syncRoomSlideState(
   } catch {
     return false;
   }
+}
+
+// --- Accumulated Slide Improvement Know-how ---
+
+export function loadLocalSlideKnowhow(roomId?: string): SlideKnowhow[] {
+  const globalList = safeJsonParse<SlideKnowhow[]>(
+    localStorage.getItem(KNOWHOW_GLOBAL_KEY),
+    []
+  );
+  if (!roomId) {
+    return globalList.sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }
+  const roomList = safeJsonParse<SlideKnowhow[]>(
+    localStorage.getItem(`${KNOWHOW_LS_PREFIX}${roomId}`),
+    []
+  );
+  const byId = new Map<string, SlideKnowhow>();
+  for (const item of [...globalList, ...roomList]) {
+    if (item?.id) byId.set(item.id, item);
+  }
+  return Array.from(byId.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+export function saveLocalSlideKnowhow(
+  roomId: string,
+  item: SlideKnowhow
+): void {
+  const saveToKey = (key: string) => {
+    const existing = safeJsonParse<SlideKnowhow[]>(
+      localStorage.getItem(key),
+      []
+    ).filter((k) => k.id !== item.id);
+    const next = [item, ...existing]
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      .slice(0, 60);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Ignore quota errors
+    }
+  };
+  saveToKey(`${KNOWHOW_LS_PREFIX}${roomId}`);
+  saveToKey(KNOWHOW_GLOBAL_KEY);
+}
+
+export async function persistSlideKnowhow(
+  roomId: string,
+  item: SlideKnowhow
+): Promise<boolean> {
+  saveLocalSlideKnowhow(roomId, item);
+  try {
+    await setDoc(doc(db, 'rooms', roomId, 'slideKnowhow', item.id), {
+      ...item,
+      createdAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchSlideKnowhowForPrompt(
+  roomId?: string
+): Promise<SlideKnowhow[]> {
+  const local = loadLocalSlideKnowhow(roomId);
+  if (!roomId) return local.slice(0, 15);
+  try {
+    const q = query(
+      collection(db, 'rooms', roomId, 'slideKnowhow'),
+      orderBy('createdAtMs', 'desc')
+    );
+    const snap = await getDocs(q);
+    const cloud: SlideKnowhow[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        roomId: String(data.roomId ?? roomId),
+        subject: String(data.subject ?? '数学Ⅰ'),
+        chapter: Number(data.chapter ?? 1),
+        deckTitle: String(data.deckTitle ?? ''),
+        slideTitle: String(data.slideTitle ?? ''),
+        confusedExcerpt: String(data.confusedExcerpt ?? ''),
+        studentQuestionSummary: String(data.studentQuestionSummary ?? ''),
+        effectiveExplanationSummary: String(
+          data.effectiveExplanationSummary ?? ''
+        ),
+        guidelineRule: String(data.guidelineRule ?? ''),
+        createdAtMs: Number(data.createdAtMs ?? Date.now()),
+      };
+    });
+    const byId = new Map<string, SlideKnowhow>();
+    for (const item of [...local, ...cloud]) {
+      byId.set(item.id, item);
+    }
+    return Array.from(byId.values())
+      .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      .slice(0, 15);
+  } catch {
+    return local.slice(0, 15);
+  }
+}
+
+export function subscribeSlideKnowhow(
+  roomId: string,
+  onUpdate: (items: SlideKnowhow[]) => void
+): () => void {
+  onUpdate(loadLocalSlideKnowhow(roomId));
+  const q = query(
+    collection(db, 'rooms', roomId, 'slideKnowhow'),
+    orderBy('createdAtMs', 'desc')
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const cloud: SlideKnowhow[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          roomId: String(data.roomId ?? roomId),
+          subject: String(data.subject ?? '数学Ⅰ'),
+          chapter: Number(data.chapter ?? 1),
+          deckTitle: String(data.deckTitle ?? ''),
+          slideTitle: String(data.slideTitle ?? ''),
+          confusedExcerpt: String(data.confusedExcerpt ?? ''),
+          studentQuestionSummary: String(data.studentQuestionSummary ?? ''),
+          effectiveExplanationSummary: String(
+            data.effectiveExplanationSummary ?? ''
+          ),
+          guidelineRule: String(data.guidelineRule ?? ''),
+          createdAtMs: Number(data.createdAtMs ?? Date.now()),
+        };
+      });
+      const byId = new Map<string, SlideKnowhow>();
+      for (const item of [...loadLocalSlideKnowhow(roomId), ...cloud]) {
+        byId.set(item.id, item);
+      }
+      onUpdate(
+        Array.from(byId.values()).sort((a, b) => b.createdAtMs - a.createdAtMs)
+      );
+    },
+    () => {
+      onUpdate(loadLocalSlideKnowhow(roomId));
+    }
+  );
 }

@@ -5,21 +5,39 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  HelpCircle,
   Maximize2,
   Minimize2,
+  Move,
   Target,
+  X,
   XCircle,
 } from 'lucide-react';
+import type { SlideTargetKind } from '../services/aiTutorService';
+import {
+  persistLectureSession,
+  persistSlideKnowhow,
+} from '../services/lectureStore';
 import { getDeckById, getSlideMeta } from '../services/materialsService';
-import type { LectureSession } from '../types';
+import type {
+  LectureSession,
+  RichLectureNote,
+  RichNoteExample,
+  RichNoteFormulaGuide,
+  RichNoteQA,
+  RichNoteSection,
+  SlideKnowhow,
+} from '../types';
 import { MathText } from './MathText';
 import { PdfPageViewer } from './PdfPageViewer';
+import { SlideAiTutorDrawer } from './SlideAiTutorDrawer';
 import { ViewOnlyPdfModal } from './ViewOnlyPdfModal';
 
 interface RichLectureNoteViewProps {
   session: LectureSession;
   compact?: boolean;
   onPracticeTopic?: (topic: string, textbookPage?: number | null) => void;
+  onSessionUpdated?: (session: LectureSession) => void;
 }
 
 interface NoteSlide {
@@ -30,16 +48,36 @@ interface NoteSlide {
   textbookPage?: number | null;
   worksheetPage?: number | null;
   highConfusion?: boolean;
+  targetKind: SlideTargetKind | null;
+  targetIndex?: number;
+  originalItem: unknown;
+  fullContext: string;
   render: () => React.ReactNode;
+}
+
+interface SelectionBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export function RichLectureNoteView({
   session,
   compact = false,
   onPracticeTopic,
+  onSessionUpdated,
 }: RichLectureNoteViewProps) {
-  const note = session.richNote;
-  const deck = useMemo(() => getDeckById(session.deckId), [session.deckId]);
+  const [localSession, setLocalSession] = useState<LectureSession>(session);
+  useEffect(() => {
+    setLocalSession(session);
+  }, [session]);
+
+  const note = localSession.richNote;
+  const deck = useMemo(
+    () => getDeckById(localSession.deckId),
+    [localSession.deckId]
+  );
 
   const [slideIdx, setSlideIdx] = useState(0);
   const [swapped, setSwapped] = useState(false);
@@ -53,7 +91,33 @@ export function RichLectureNoteView({
     page: number;
   } | null>(null);
 
+  // Draggable PiP offset (dx right, dy up from bottom-left)
+  const [pipPos, setPipPos] = useState<{ x: number; y: number }>({
+    x: 12,
+    y: 12,
+  });
+  const pipDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+
+  // Region selection & AI tutor state
+  const [selectMode, setSelectMode] = useState(false);
+  const [dragBox, setDragBox] = useState<SelectionBox | null>(null);
+  const [activeSelection, setActiveSelection] = useState<{
+    box: SelectionBox;
+    excerpt: string;
+    croppedImageBase64?: string;
+  } | null>(null);
+  const selectStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasBoxRef = useRef<HTMLDivElement | null>(null);
+  const slideContentRef = useRef<HTMLDivElement | null>(null);
 
   // Compute accurate worksheet range from current manifest (fixes old "p.1〜p.1" sessions too)
   const resolvedWorksheetRange = useMemo(() => {
@@ -113,6 +177,12 @@ export function RichLectureNoteView({
       title: session.deckTitle,
       boardPage: session.startPage,
       worksheetPage: firstWorksheetPage,
+      targetKind: 'cover',
+      originalItem: {
+        learningGoal: note.learningGoal,
+        comprehensionOverview: note.comprehensionOverview,
+      },
+      fullContext: `学習目標: ${note.learningGoal}\n復習アドバイス: ${note.comprehensionOverview}`,
       render: () => (
         <div className="flex flex-col justify-center h-full space-y-5 px-2 sm:px-6">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -221,6 +291,10 @@ export function RichLectureNoteView({
         textbookPage: sec.textbookPage,
         worksheetPage: wsPage,
         highConfusion: sec.highConfusion,
+        targetKind: 'section',
+        targetIndex: idx,
+        originalItem: sec,
+        fullContext: `見出し: ${sec.title}\n解説: ${sec.content}\n公式: ${sec.formula ?? ''}\n手順: ${(sec.steps ?? []).join(' / ')}\n注意: ${sec.caution ?? ''}\nコツ: ${sec.tip ?? ''}`,
         render: () => (
           <div className="flex flex-col justify-center h-full space-y-4 px-2 sm:px-6">
             <div className="flex flex-wrap items-center gap-2">
@@ -287,6 +361,10 @@ export function RichLectureNoteView({
           textbookPage: sec.textbookPage,
           worksheetPage: wsPage,
           highConfusion: sec.highConfusion,
+          targetKind: 'section',
+          targetIndex: idx,
+          originalItem: sec,
+          fullContext: `見出し: ${sec.title}\n解説: ${sec.content}\n手順: ${(sec.steps ?? []).join(' / ')}\n注意: ${sec.caution ?? ''}\nコツ: ${sec.tip ?? ''}`,
           render: () => (
             <div className="flex flex-col justify-center h-full space-y-4 px-2 sm:px-6">
               <h3 className="text-base sm:text-xl font-bold text-slate-900">
@@ -342,6 +420,10 @@ export function RichLectureNoteView({
         badge: `💬 授業中の疑問 Q&A`,
         title: `疑問 ${qi + 1}`,
         boardPage: bp,
+        targetKind: 'qa',
+        targetIndex: qi,
+        originalItem: qa,
+        fullContext: `疑問: ${qa.studentQuestion}\n回答: ${qa.answer}`,
         render: () => (
           <div className="flex flex-col justify-center h-full space-y-5 px-2 sm:px-6">
             <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 space-y-1">
@@ -377,6 +459,10 @@ export function RichLectureNoteView({
         boardPage: bp,
         textbookPage: ex.textbookPage,
         worksheetPage: wsPage,
+        targetKind: 'example',
+        targetIndex: ei,
+        originalItem: ex,
+        fullContext: `例題: ${ex.title}\n問題: ${ex.problem}\n方針: ${ex.approach}\n解答手順: ${ex.solutionSteps.join(' / ')}\n答え: ${ex.finalAnswer}`,
         render: () => (
           <div className="flex flex-col justify-center h-full space-y-3.5 px-2 sm:px-6">
             <h3 className="text-base sm:text-xl font-bold text-slate-900">
@@ -420,6 +506,11 @@ export function RichLectureNoteView({
         badge: '🧭 公式の使い分け',
         title: '公式・解法の使い分けガイド',
         boardPage: session.endPage,
+        targetKind: 'formulaGuide',
+        originalItem: { items: note.formulaGuide },
+        fullContext: note.formulaGuide
+          .map((fg) => `${fg.condition} → ${fg.formula} (${fg.note})`)
+          .join('\n'),
         render: () => (
           <div className="flex flex-col justify-center h-full space-y-4 px-2 sm:px-6">
             <h3 className="text-base sm:text-xl font-bold text-slate-900">
@@ -463,6 +554,9 @@ export function RichLectureNoteView({
         badge: `✅ 自力チェック ${qi + 1}`,
         title: `確認クイズ ${qi + 1}`,
         boardPage: session.endPage,
+        targetKind: null,
+        originalItem: sc,
+        fullContext: `確認クイズ: ${sc.question}\n選択肢: ${sc.choices.join(' / ')}\n正解: ${sc.answer}\n解説: ${sc.explanation}`,
         render: () => {
           const chosen = checkSelections[qi];
           const isAnswered = Boolean(chosen);
@@ -533,6 +627,12 @@ export function RichLectureNoteView({
       title: '今日のまとめ＆次にやること',
       boardPage: session.endPage,
       worksheetPage: firstWorksheetPage,
+      targetKind: 'summary',
+      originalItem: {
+        summaryPoints: note.summaryPoints,
+        nextStudyAction: note.nextStudyAction,
+      },
+      fullContext: `まとめ: ${note.summaryPoints.join(' / ')}\n次にやること: ${note.nextStudyAction}`,
       render: () => (
         <div className="flex flex-col justify-center h-full space-y-5 px-2 sm:px-6">
           <h3 className="text-lg sm:text-2xl font-bold text-amber-950">
@@ -573,7 +673,17 @@ export function RichLectureNoteView({
   useEffect(() => {
     setSlideIdx(0);
     setSwapped(false);
+    setSelectMode(false);
+    setDragBox(null);
+    setActiveSelection(null);
   }, [session.id]);
+
+  // Clear selection when switching slides
+  useEffect(() => {
+    setSelectMode(false);
+    setDragBox(null);
+    setActiveSelection(null);
+  }, [slideIdx, swapped]);
 
   // Sync browser fullscreen state
   useEffect(() => {
@@ -588,19 +698,32 @@ export function RichLectureNoteView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (modalPdf) return;
+      if (e.key === 'Escape') {
+        if (selectMode) {
+          setSelectMode(false);
+          setDragBox(null);
+          return;
+        }
+        if (activeSelection) {
+          setActiveSelection(null);
+          return;
+        }
+        if (isFullscreen) {
+          setIsFullscreen(false);
+        }
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'ArrowRight') {
         setSlideIdx((i) => Math.min(slides.length - 1, i + 1));
       } else if (e.key === 'ArrowLeft') {
         setSlideIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === 'Escape' && isFullscreen) {
-        setIsFullscreen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isFullscreen, modalPdf, slides.length]);
+  }, [activeSelection, isFullscreen, modalPdf, selectMode, slides.length]);
 
   const toggleFullscreen = () => {
     if (!isFullscreen) {
@@ -614,18 +737,307 @@ export function RichLectureNoteView({
     }
   };
 
+  // --- Draggable PiP Handlers ---
+  const handlePipPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pipDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: pipPos.x,
+      origY: pipPos.y,
+      moved: false,
+    };
+  };
+
+  const handlePipPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pipDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (Math.hypot(dx, dy) >= 6) {
+      drag.moved = true;
+    }
+    if (!drag.moved) return;
+    const boxRect = canvasBoxRef.current?.getBoundingClientRect();
+    const pipW = e.currentTarget.offsetWidth || 150;
+    const pipH = e.currentTarget.offsetHeight || 112;
+    const maxX = boxRect ? Math.max(8, boxRect.width - pipW - 8) : 600;
+    const maxY = boxRect ? Math.max(8, boxRect.height - pipH - 8) : 400;
+    // pipPos.x = left offset, pipPos.y = bottom offset
+    const nextX = Math.min(maxX, Math.max(8, drag.origX + dx));
+    const nextY = Math.min(maxY, Math.max(8, drag.origY - dy));
+    setPipPos({ x: nextX, y: nextY });
+  };
+
+  const handlePipPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pipDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    pipDragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (!drag.moved) {
+      setSwapped((v) => !v);
+    }
+  };
+
+  // --- Region Selection Handlers ---
+  const handleSelectPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!selectMode) return;
+    const rect = canvasBoxRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    selectStartRef.current = { x, y };
+    setDragBox({ x, y, w: 0, h: 0 });
+  };
+
+  const handleSelectPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = selectStartRef.current;
+    if (!start || !selectMode) return;
+    const rect = canvasBoxRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const curX = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
+    const curY = Math.min(rect.height, Math.max(0, e.clientY - rect.top));
+    setDragBox({
+      x: Math.min(start.x, curX),
+      y: Math.min(start.y, curY),
+      w: Math.abs(curX - start.x),
+      h: Math.abs(curY - start.y),
+    });
+  };
+
+  const handleSelectPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!selectStartRef.current || !selectMode) return;
+    selectStartRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const containerRect = canvasBoxRef.current?.getBoundingClientRect();
+    if (!containerRect || !dragBox || (dragBox.w < 12 && dragBox.h < 12)) {
+      setDragBox(null);
+      return;
+    }
+
+    const selClientLeft = containerRect.left + dragBox.x;
+    const selClientTop = containerRect.top + dragBox.y;
+    const selClientRight = selClientLeft + dragBox.w;
+    const selClientBottom = selClientTop + dragBox.h;
+
+    let excerpt = '';
+    let croppedImageBase64: string | undefined;
+
+    if (!swapped && slideContentRef.current) {
+      // Extract text from elements overlapping the drawn rectangle
+      const candidates = slideContentRef.current.querySelectorAll(
+        'h2, h3, p, li, td, th, strong, .katex'
+      );
+      const picked: string[] = [];
+      const seen = new Set<string>();
+      candidates.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return;
+        const overlaps =
+          r.right >= selClientLeft &&
+          r.left <= selClientRight &&
+          r.bottom >= selClientTop &&
+          r.top <= selClientBottom;
+        if (overlaps) {
+          const txt = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          if (txt && !seen.has(txt)) {
+            seen.add(txt);
+            picked.push(txt);
+          }
+        }
+      });
+      excerpt = picked.join('\n').slice(0, 500);
+    } else if (swapped && canvasBoxRef.current) {
+      // Crop the exact drawn region from the rendered PDF <canvas>
+      const pdfCanvas = canvasBoxRef.current.querySelector('canvas');
+      if (pdfCanvas && pdfCanvas.width > 0 && pdfCanvas.height > 0) {
+        const cr = pdfCanvas.getBoundingClientRect();
+        const interLeft = Math.max(selClientLeft, cr.left);
+        const interTop = Math.max(selClientTop, cr.top);
+        const interRight = Math.min(selClientRight, cr.right);
+        const interBottom = Math.min(selClientBottom, cr.bottom);
+        if (interRight > interLeft + 4 && interBottom > interTop + 4) {
+          const scaleX = pdfCanvas.width / cr.width;
+          const scaleY = pdfCanvas.height / cr.height;
+          const sx = (interLeft - cr.left) * scaleX;
+          const sy = (interTop - cr.top) * scaleY;
+          const sw = (interRight - interLeft) * scaleX;
+          const sh = (interBottom - interTop) * scaleY;
+          const outW = Math.min(640, Math.max(80, Math.round(sw)));
+          const outH = Math.max(40, Math.round((sh / sw) * outW));
+          const off = document.createElement('canvas');
+          off.width = outW;
+          off.height = outH;
+          const ctx = off.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, outW, outH);
+            ctx.drawImage(pdfCanvas, sx, sy, sw, sh, 0, 0, outW, outH);
+            try {
+              croppedImageBase64 = off.toDataURL('image/jpeg', 0.78);
+            } catch {
+              // ignore tainted canvas
+            }
+          }
+        }
+      }
+      excerpt = `元の板書スライド p.${currentSlide.boardPage}（${currentSlide.title}）の囲んだ箇所`;
+    }
+
+    if (!excerpt) {
+      excerpt = `${currentSlide.badge}「${currentSlide.title}」の囲んだ部分`;
+    }
+
+    setSelectMode(false);
+    setActiveSelection({
+      box: dragBox,
+      excerpt,
+      croppedImageBase64,
+    });
+    setDragBox(null);
+  };
+
   if (!note || slides.length === 0) return null;
 
   const currentSlide = slides[Math.min(slideIdx, slides.length - 1)];
 
+  const handleApplyImprovedItem = async (
+    improvedItem: Record<string, unknown> | null,
+    knowhow: SlideKnowhow
+  ) => {
+    // 1. Always save know-how for future slides
+    await persistSlideKnowhow(localSession.roomId, knowhow);
+
+    // 2. Patch current slide's RichLectureNote if rebuild returned improved data
+    if (!improvedItem || !currentSlide.targetKind || !localSession.richNote) {
+      return;
+    }
+
+    const nextNote: RichLectureNote = {
+      ...localSession.richNote,
+      sections: [...localSession.richNote.sections],
+      examples: [...localSession.richNote.examples],
+      classQA: [...(localSession.richNote.classQA ?? [])],
+      formulaGuide: [...localSession.richNote.formulaGuide],
+      summaryPoints: [...localSession.richNote.summaryPoints],
+    };
+
+    const idx = currentSlide.targetIndex ?? 0;
+
+    if (currentSlide.targetKind === 'cover') {
+      if (typeof improvedItem.learningGoal === 'string' && improvedItem.learningGoal.trim()) {
+        nextNote.learningGoal = improvedItem.learningGoal.trim();
+      }
+      if (
+        typeof improvedItem.comprehensionOverview === 'string' &&
+        improvedItem.comprehensionOverview.trim()
+      ) {
+        nextNote.comprehensionOverview = improvedItem.comprehensionOverview.trim();
+      }
+    } else if (currentSlide.targetKind === 'section' && nextNote.sections[idx]) {
+      const prev = nextNote.sections[idx];
+      const updatedSec: RichNoteSection = {
+        ...prev,
+        title: String(improvedItem.title || prev.title),
+        content: String(improvedItem.content || prev.content),
+        highConfusion: true,
+        steps: Array.isArray(improvedItem.steps)
+          ? improvedItem.steps.map(String).filter(Boolean)
+          : prev.steps,
+        formula:
+          typeof improvedItem.formula === 'string'
+            ? improvedItem.formula
+            : prev.formula,
+        caution:
+          typeof improvedItem.caution === 'string'
+            ? improvedItem.caution
+            : prev.caution,
+        tip:
+          typeof improvedItem.tip === 'string' ? improvedItem.tip : prev.tip,
+      };
+      nextNote.sections[idx] = updatedSec;
+    } else if (currentSlide.targetKind === 'example' && nextNote.examples[idx]) {
+      const prev = nextNote.examples[idx];
+      const updatedEx: RichNoteExample = {
+        ...prev,
+        title: String(improvedItem.title || prev.title),
+        problem: String(improvedItem.problem || prev.problem),
+        approach: String(improvedItem.approach || prev.approach),
+        solutionSteps: Array.isArray(improvedItem.solutionSteps)
+          ? improvedItem.solutionSteps.map(String).filter(Boolean)
+          : prev.solutionSteps,
+        finalAnswer: String(improvedItem.finalAnswer || prev.finalAnswer),
+        commonMistake:
+          typeof improvedItem.commonMistake === 'string'
+            ? improvedItem.commonMistake
+            : prev.commonMistake,
+      };
+      nextNote.examples[idx] = updatedEx;
+    } else if (currentSlide.targetKind === 'qa' && nextNote.classQA[idx]) {
+      const prev = nextNote.classQA[idx];
+      const updatedQa: RichNoteQA = {
+        ...prev,
+        studentQuestion: String(
+          improvedItem.studentQuestion || prev.studentQuestion
+        ),
+        answer: String(improvedItem.answer || prev.answer),
+      };
+      nextNote.classQA[idx] = updatedQa;
+    } else if (
+      currentSlide.targetKind === 'formulaGuide' &&
+      Array.isArray(improvedItem.items)
+    ) {
+      const parsed = (improvedItem.items as Array<Record<string, unknown>>)
+        .filter((it) => it && typeof it === 'object')
+        .map(
+          (it): RichNoteFormulaGuide => ({
+            condition: String(it.condition || ''),
+            formula: String(it.formula || ''),
+            note: String(it.note || ''),
+          })
+        )
+        .filter((it) => it.condition || it.formula);
+      if (parsed.length > 0) {
+        nextNote.formulaGuide = parsed;
+      }
+    } else if (currentSlide.targetKind === 'summary') {
+      if (Array.isArray(improvedItem.summaryPoints)) {
+        const pts = improvedItem.summaryPoints.map(String).filter(Boolean);
+        if (pts.length > 0) nextNote.summaryPoints = pts;
+      }
+      if (
+        typeof improvedItem.nextStudyAction === 'string' &&
+        improvedItem.nextStudyAction.trim()
+      ) {
+        nextNote.nextStudyAction = improvedItem.nextStudyAction.trim();
+      }
+    }
+
+    const updatedSession: LectureSession = {
+      ...localSession,
+      richNote: nextNote,
+      updatedAtMs: Date.now(),
+    };
+    setLocalSession(updatedSession);
+    await persistLectureSession(localSession.roomId, updatedSession);
+    onSessionUpdated?.(updatedSession);
+  };
+
   return (
     <div className="space-y-3">
-      {/* Slide Deck Stage (with Swappable Bottom-Left Original Lecture Slide PiP) */}
+      {/* Slide Deck Stage (with Smaller Draggable Swappable PiP & Region-Select AI Help) */}
       <div
         ref={stageRef}
         className={`${
           isFullscreen
-            ? 'fixed inset-0 z-50 h-screen w-screen bg-slate-950 p-3 sm:p-5 flex flex-col gap-3'
+            ? 'fixed inset-0 z-50 h-screen w-screen bg-slate-950 p-3 sm:p-5 flex flex-col gap-2.5'
             : 'relative flex flex-col gap-2.5'
         }`}
       >
@@ -656,7 +1068,36 @@ export function RichLectureNoteView({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Step 1: AIにわからないところを聞く Button */}
+            <button
+              type="button"
+              onClick={() => {
+                if (selectMode) {
+                  setSelectMode(false);
+                  setDragBox(null);
+                } else {
+                  setActiveSelection(null);
+                  setSelectMode(true);
+                }
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                selectMode
+                  ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                  : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+              }`}
+              title="わからない部分を四角く囲んでAI先生に質問する"
+            >
+              {selectMode ? (
+                <X className="w-3.5 h-3.5" />
+              ) : (
+                <HelpCircle className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {selectMode ? '範囲選択をキャンセル' : 'AIにわからないところを聞く'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => setSwapped((v) => !v)}
@@ -666,6 +1107,7 @@ export function RichLectureNoteView({
               <ArrowLeftRight className="w-3.5 h-3.5" />
               <span>{swapped ? '講義記録をメインに' : '元の板書をメインに'}</span>
             </button>
+
             <button
               type="button"
               onClick={toggleFullscreen}
@@ -681,72 +1123,173 @@ export function RichLectureNoteView({
           </div>
         </div>
 
-        {/* Main 16:9 Stage + Bottom-Left Swappable PiP Thumbnail */}
-        <div
-          className={`relative w-full rounded-2xl overflow-hidden border shadow-sm ${
-            isFullscreen
-              ? 'flex-1 min-h-0 border-slate-800 bg-white'
-              : compact
-                ? 'min-h-[380px] border-slate-200 bg-white'
-                : 'min-h-[460px] sm:min-h-[520px] border-slate-200 bg-white'
-          }`}
-        >
-          {/* MAIN VIEW */}
-          {!swapped ? (
-            <div className="w-full h-full overflow-y-auto p-5 sm:p-8 pb-28 sm:pb-32">
-              {currentSlide.render()}
-            </div>
-          ) : (
-            <div className="w-full h-full bg-black flex flex-col">
-              <PdfPageViewer
-                url={deck?.slidePdfUrl ?? null}
-                page={currentSlide.boardPage}
-                fitToContainer
-                darkBackdrop
-              />
-            </div>
-          )}
-
-          {/* BOTTOM-LEFT SWAPPABLE PiP THUMBNAIL (Click to swap main <-> mini!) */}
-          {deck?.slidePdfUrl && (
+        {/* Select Mode Instruction Banner */}
+        {selectMode && (
+          <div className="bg-amber-100 border border-amber-400 text-amber-950 rounded-xl px-3.5 py-2 text-xs font-bold flex items-center justify-between gap-2">
+            <span>
+              ✏️ スライド上の「わからない部分」をドラッグして四角く囲んでください（囲み終えると質問画面が開きます）
+            </span>
             <button
               type="button"
-              onClick={() => setSwapped((v) => !v)}
-              title="クリックでメイン画面と入れ替え"
-              className="group absolute bottom-3 left-3 z-20 w-40 sm:w-56 aspect-[4/3] rounded-xl overflow-hidden border-2 border-indigo-500/90 hover:border-amber-400 bg-slate-900 shadow-xl transition-all hover:scale-[1.03] cursor-pointer text-left"
+              onClick={() => {
+                setSelectMode(false);
+                setDragBox(null);
+              }}
+              className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 cursor-pointer shrink-0"
             >
-              {!swapped ? (
-                <div className="w-full h-full pointer-events-none bg-black flex flex-col">
-                  <PdfPageViewer
-                    url={deck.slidePdfUrl}
-                    page={currentSlide.boardPage}
-                    fitToContainer
-                    darkBackdrop
-                  />
-                </div>
-              ) : (
-                <div className="w-full h-full bg-white p-2.5 flex flex-col justify-center gap-1 overflow-hidden">
-                  <span className="text-[10px] font-bold text-indigo-600 truncate">
-                    {currentSlide.badge}
-                  </span>
-                  <p className="text-xs font-bold text-slate-900 line-clamp-2">
-                    {currentSlide.title}
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    講義記録スライド ({slideIdx + 1}/{slides.length})
-                  </p>
-                </div>
-              )}
-
-              <div className="absolute inset-x-0 bottom-0 bg-slate-950/85 text-white px-2 py-1 text-[10px] font-bold flex items-center justify-between">
-                <span className="truncate">
-                  {!swapped
-                    ? `板書スライド p.${currentSlide.boardPage}`
-                    : '講義記録へ戻す'}
-                </span>
-                <ArrowLeftRight className="w-3 h-3 text-amber-400 shrink-0 ml-1" />
-              </div>
+              キャンセル
             </button>
+          </div>
+        )}
+
+        {/* Main Stage + Optional Side Drawer in Fullscreen */}
+        <div
+          className={`flex gap-3 ${
+            isFullscreen ? 'flex-1 min-h-0 flex-col lg:flex-row' : 'flex-col'
+          }`}
+        >
+          {/* Main 16:9 Stage + Draggable Smaller PiP Thumbnail */}
+          <div
+            ref={canvasBoxRef}
+            className={`relative flex-1 rounded-2xl overflow-hidden border shadow-sm ${
+              isFullscreen
+                ? 'min-h-0 border-slate-800 bg-white'
+                : compact
+                  ? 'min-h-[380px] border-slate-200 bg-white'
+                  : 'min-h-[460px] sm:min-h-[520px] border-slate-200 bg-white'
+            }`}
+          >
+            {/* MAIN VIEW */}
+            {!swapped ? (
+              <div
+                ref={slideContentRef}
+                className="w-full h-full overflow-y-auto p-5 sm:p-8 pb-24"
+              >
+                {currentSlide.render()}
+              </div>
+            ) : (
+              <div className="w-full h-full bg-black flex flex-col">
+                <PdfPageViewer
+                  url={deck?.slidePdfUrl ?? null}
+                  page={currentSlide.boardPage}
+                  fitToContainer
+                  darkBackdrop
+                />
+              </div>
+            )}
+
+            {/* Highlight box for active selection */}
+            {activeSelection && (
+              <div
+                style={{
+                  left: activeSelection.box.x,
+                  top: activeSelection.box.y,
+                  width: activeSelection.box.w,
+                  height: activeSelection.box.h,
+                }}
+                className="pointer-events-none absolute z-20 rounded-lg border-2 border-dashed border-amber-500 bg-amber-400/15 shadow-sm"
+              />
+            )}
+
+            {/* Interactive Region Selection Overlay */}
+            {selectMode && (
+              <div
+                onPointerDown={handleSelectPointerDown}
+                onPointerMove={handleSelectPointerMove}
+                onPointerUp={handleSelectPointerUp}
+                className="absolute inset-0 z-30 cursor-crosshair touch-none bg-indigo-950/5"
+              >
+                {dragBox && (
+                  <div
+                    style={{
+                      left: dragBox.x,
+                      top: dragBox.y,
+                      width: dragBox.w,
+                      height: dragBox.h,
+                    }}
+                    className="pointer-events-none absolute rounded-lg border-2 border-indigo-600 bg-indigo-500/20"
+                  />
+                )}
+              </div>
+            )}
+
+            {/* SMALLER, DRAGGABLE SWAPPABLE PiP THUMBNAIL */}
+            {deck?.slidePdfUrl && !selectMode && (
+              <div
+                role="button"
+                tabIndex={0}
+                onPointerDown={handlePipPointerDown}
+                onPointerMove={handlePipPointerMove}
+                onPointerUp={handlePipPointerUp}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSwapped((v) => !v);
+                  }
+                }}
+                style={{
+                  left: `${pipPos.x}px`,
+                  bottom: `${pipPos.y}px`,
+                }}
+                title="ドラッグで自由に移動 ／ クリックでメイン画面と入れ替え"
+                className="group absolute z-20 w-32 sm:w-40 aspect-[4/3] rounded-xl overflow-hidden border-2 border-indigo-500/90 hover:border-amber-400 bg-slate-900 shadow-lg select-none touch-none cursor-grab active:cursor-grabbing text-left"
+              >
+                {!swapped ? (
+                  <div className="w-full h-full pointer-events-none bg-black flex flex-col">
+                    <PdfPageViewer
+                      url={deck.slidePdfUrl}
+                      page={currentSlide.boardPage}
+                      fitToContainer
+                      darkBackdrop
+                    />
+                  </div>
+                ) : (
+                  <div className="w-full h-full pointer-events-none bg-white p-2 flex flex-col justify-center gap-0.5 overflow-hidden">
+                    <span className="text-[9px] font-bold text-indigo-600 truncate">
+                      {currentSlide.badge}
+                    </span>
+                    <p className="text-[11px] font-bold text-slate-900 line-clamp-2 leading-tight">
+                      {currentSlide.title}
+                    </p>
+                  </div>
+                )}
+
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-slate-950/85 text-white px-1.5 py-0.5 text-[9px] font-bold flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-0.5 truncate">
+                    <Move className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                    <span className="truncate">
+                      {!swapped ? `板書 p.${currentSlide.boardPage}` : '講義記録へ'}
+                    </span>
+                  </span>
+                  <ArrowLeftRight className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* AI Clarification & Slide Rebuild Panel */}
+          {activeSelection && (
+            <div className={isFullscreen ? 'w-full lg:w-[400px] shrink-0' : 'w-full'}>
+              <SlideAiTutorDrawer
+                roomId={localSession.roomId}
+                subject={deck?.subject || (localSession.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ')}
+                chapter={localSession.chapter}
+                deckTitle={localSession.deckTitle}
+                slideBadge={currentSlide.badge}
+                slideTitle={currentSlide.title}
+                slideFullContext={currentSlide.fullContext}
+                targetKind={currentSlide.targetKind}
+                originalItem={currentSlide.originalItem}
+                selectedExcerpt={activeSelection.excerpt}
+                croppedImageBase64={activeSelection.croppedImageBase64}
+                onApplyImprovedItem={handleApplyImprovedItem}
+                onReselect={() => {
+                  setActiveSelection(null);
+                  setSelectMode(true);
+                }}
+                onClose={() => setActiveSelection(null)}
+              />
+            </div>
           )}
         </div>
 

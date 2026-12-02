@@ -263,6 +263,25 @@ export interface StudentLearningLog {
   createdAtMs: number;
 }
 
+export interface SlideQaMessage {
+  role: 'student' | 'ai';
+  text: string;
+}
+
+export interface SlideKnowhow {
+  id: string;
+  roomId: string;
+  subject: string;
+  chapter: number;
+  deckTitle: string;
+  slideTitle: string;
+  confusedExcerpt: string;
+  studentQuestionSummary: string;
+  effectiveExplanationSummary: string;
+  guidelineRule: string;
+  createdAtMs: number;
+}
+
 export interface AdaptiveProblem {
   id: string;
   chapter: number;

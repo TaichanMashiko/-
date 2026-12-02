@@ -110,7 +110,7 @@ export function TeacherView({ user, roomId, onLeave }: TeacherViewProps) {
           m.createdAtMs >= target.startedAtMs &&
           (!target.endedAtMs || m.createdAtMs <= target.endedAtMs + 60_000)
       );
-      void generateLectureNotes(deck, target.segments, sessionMsgs).then(
+      void generateLectureNotes(deck, target.segments, sessionMsgs, roomId).then(
         async (generated) => {
           if (!generated.richNote.generatedByAi) return;
           const updated: LectureSession = {

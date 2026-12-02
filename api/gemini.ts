@@ -6,6 +6,8 @@ interface VercelReq {
     prompt?: string;
     jsonMode?: boolean;
     model?: string;
+    imageBase64?: string;
+    imageMimeType?: string;
   };
 }
 
@@ -41,6 +43,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     typeof req.body?.model === 'string' && req.body.model.trim()
       ? req.body.model.trim()
       : DEFAULT_MODEL;
+  const rawImage =
+    typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+  const imageMimeType =
+    typeof req.body?.imageMimeType === 'string' && req.body.imageMimeType.trim()
+      ? req.body.imageMimeType.trim()
+      : 'image/jpeg';
 
   if (!prompt.trim()) {
     res.status(400).json({ error: 'prompt is required' });
@@ -49,9 +57,29 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
+    const cleanBase64 = rawImage.includes(',')
+      ? rawImage.split(',')[1]
+      : rawImage;
+    const contents = cleanBase64
+      ? [
+          {
+            role: 'user' as const,
+            parts: [
+              { text: prompt },
+              {
+                inlineData: {
+                  mimeType: imageMimeType,
+                  data: cleanBase64,
+                },
+              },
+            ],
+          },
+        ]
+      : prompt;
+
     const response = await ai.models.generateContent({
       model,
-      contents: prompt,
+      contents,
       config: jsonMode ? { responseMimeType: 'application/json' } : undefined,
     });
     res.status(200).json({ text: (response.text ?? '').trim() });
