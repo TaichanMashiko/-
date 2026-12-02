@@ -195,9 +195,13 @@ export function SlideAiTutorDrawer({
           <p className="text-[11px] font-bold text-amber-800">
             📌 囲んで指定した部分
           </p>
-          <p className="text-xs text-slate-800 line-clamp-2 mt-0.5">
-            {selectedExcerpt || '（板書スライドの画像範囲を指定中）'}
-          </p>
+          <div className="text-xs text-slate-800 line-clamp-3 mt-0.5 leading-relaxed">
+            {selectedExcerpt ? (
+              <MathText text={selectedExcerpt} />
+            ) : (
+              '（板書スライドの画像範囲を指定中）'
+            )}
+          </div>
         </div>
       </div>
 

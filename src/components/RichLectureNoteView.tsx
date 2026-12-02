@@ -56,10 +56,32 @@ interface NoteSlide {
 }
 
 interface SelectionBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct: number;
+}
+
+/**
+ * Extract clean text from a DOM element, converting KaTeX nodes cleanly into `$...$`
+ * from their `<annotation encoding="application/x-tex">` without duplicating MathML/HTML text.
+ */
+function extractCleanElementText(el: Element): string {
+  if (el.classList.contains('katex')) {
+    const tex = el
+      .querySelector('annotation[encoding="application/x-tex"]')
+      ?.textContent?.trim();
+    return tex ? `$${tex}$` : '';
+  }
+  const clone = el.cloneNode(true) as Element;
+  clone.querySelectorAll('.katex').forEach((kEl) => {
+    const tex = kEl
+      .querySelector('annotation[encoding="application/x-tex"]')
+      ?.textContent?.trim();
+    const replacement = document.createTextNode(tex ? ` $${tex}$ ` : '');
+    kEl.replaceWith(replacement);
+  });
+  return (clone.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
 export function RichLectureNoteView({
@@ -787,26 +809,32 @@ export function RichLectureNoteView({
   const handleSelectPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!selectMode) return;
     const rect = canvasBoxRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || rect.width === 0 || rect.height === 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    selectStartRef.current = { x, y };
-    setDragBox({ x, y, w: 0, h: 0 });
+    const xPct = ((e.clientX - rect.left) / rect.width) * 100;
+    const yPct = ((e.clientY - rect.top) / rect.height) * 100;
+    selectStartRef.current = { x: xPct, y: yPct };
+    setDragBox({ xPct, yPct, wPct: 0, hPct: 0 });
   };
 
   const handleSelectPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const start = selectStartRef.current;
     if (!start || !selectMode) return;
     const rect = canvasBoxRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const curX = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
-    const curY = Math.min(rect.height, Math.max(0, e.clientY - rect.top));
+    if (!rect || rect.width === 0 || rect.height === 0) return;
+    const curXPct = Math.min(
+      100,
+      Math.max(0, ((e.clientX - rect.left) / rect.width) * 100)
+    );
+    const curYPct = Math.min(
+      100,
+      Math.max(0, ((e.clientY - rect.top) / rect.height) * 100)
+    );
     setDragBox({
-      x: Math.min(start.x, curX),
-      y: Math.min(start.y, curY),
-      w: Math.abs(curX - start.x),
-      h: Math.abs(curY - start.y),
+      xPct: Math.min(start.x, curXPct),
+      yPct: Math.min(start.y, curYPct),
+      wPct: Math.abs(curXPct - start.x),
+      hPct: Math.abs(curYPct - start.y),
     });
   };
 
@@ -817,42 +845,49 @@ export function RichLectureNoteView({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     const containerRect = canvasBoxRef.current?.getBoundingClientRect();
-    if (!containerRect || !dragBox || (dragBox.w < 12 && dragBox.h < 12)) {
+    if (!containerRect || !dragBox || (dragBox.wPct < 1.5 && dragBox.hPct < 1.5)) {
       setDragBox(null);
       return;
     }
 
-    const selClientLeft = containerRect.left + dragBox.x;
-    const selClientTop = containerRect.top + dragBox.y;
-    const selClientRight = selClientLeft + dragBox.w;
-    const selClientBottom = selClientTop + dragBox.h;
+    const selClientLeft = containerRect.left + (dragBox.xPct / 100) * containerRect.width;
+    const selClientTop = containerRect.top + (dragBox.yPct / 100) * containerRect.height;
+    const selClientRight = selClientLeft + (dragBox.wPct / 100) * containerRect.width;
+    const selClientBottom = selClientTop + (dragBox.hPct / 100) * containerRect.height;
 
     let excerpt = '';
     let croppedImageBase64: string | undefined;
 
     if (!swapped && slideContentRef.current) {
-      // Extract text from elements overlapping the drawn rectangle
-      const candidates = slideContentRef.current.querySelectorAll(
-        'h2, h3, p, li, td, th, strong, .katex'
+      // Extract clean text (with proper $LaTeX$) from elements overlapping the drawn rectangle
+      const candidates = Array.from(
+        slideContentRef.current.querySelectorAll(
+          'h2, h3, p, li, td, th, .katex'
+        )
       );
-      const picked: string[] = [];
-      const seen = new Set<string>();
-      candidates.forEach((el) => {
+      const overlapping = candidates.filter((el) => {
         const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) return;
-        const overlaps =
+        if (r.width === 0 || r.height === 0) return false;
+        return (
           r.right >= selClientLeft &&
           r.left <= selClientRight &&
           r.bottom >= selClientTop &&
-          r.top <= selClientBottom;
-        if (overlaps) {
-          const txt = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-          if (txt && !seen.has(txt)) {
-            seen.add(txt);
-            picked.push(txt);
-          }
-        }
+          r.top <= selClientBottom
+        );
       });
+      // Skip child elements if their ancestor is already in the overlapping list (prevents duplication)
+      const topLevel = overlapping.filter(
+        (el) => !overlapping.some((other) => other !== el && other.contains(el))
+      );
+      const picked: string[] = [];
+      const seen = new Set<string>();
+      for (const el of topLevel) {
+        const txt = extractCleanElementText(el);
+        if (txt && !seen.has(txt)) {
+          seen.add(txt);
+          picked.push(txt);
+        }
+      }
       excerpt = picked.join('\n').slice(0, 500);
     } else if (swapped && canvasBoxRef.current) {
       // Crop the exact drawn region from the rendered PDF <canvas>
@@ -1142,18 +1177,18 @@ export function RichLectureNoteView({
           </div>
         )}
 
-        {/* Main Stage + Optional Side Drawer in Fullscreen */}
+        {/* Main Stage (never shrinks when AI drawer opens, so highlight box stays pixel-locked!) */}
         <div
-          className={`flex gap-3 ${
-            isFullscreen ? 'flex-1 min-h-0 flex-col lg:flex-row' : 'flex-col'
+          className={`relative flex flex-col gap-3 ${
+            isFullscreen ? 'flex-1 min-h-0' : ''
           }`}
         >
           {/* Main 16:9 Stage + Draggable Smaller PiP Thumbnail */}
           <div
             ref={canvasBoxRef}
-            className={`relative flex-1 rounded-2xl overflow-hidden border shadow-sm ${
+            className={`relative w-full rounded-2xl overflow-hidden border shadow-sm ${
               isFullscreen
-                ? 'min-h-0 border-slate-800 bg-white'
+                ? 'flex-1 min-h-0 border-slate-800 bg-white'
                 : compact
                   ? 'min-h-[380px] border-slate-200 bg-white'
                   : 'min-h-[460px] sm:min-h-[520px] border-slate-200 bg-white'
@@ -1178,14 +1213,14 @@ export function RichLectureNoteView({
               </div>
             )}
 
-            {/* Highlight box for active selection */}
+            {/* Highlight box for active selection (percentage-locked, never shifts!) */}
             {activeSelection && (
               <div
                 style={{
-                  left: activeSelection.box.x,
-                  top: activeSelection.box.y,
-                  width: activeSelection.box.w,
-                  height: activeSelection.box.h,
+                  left: `${activeSelection.box.xPct}%`,
+                  top: `${activeSelection.box.yPct}%`,
+                  width: `${activeSelection.box.wPct}%`,
+                  height: `${activeSelection.box.hPct}%`,
                 }}
                 className="pointer-events-none absolute z-20 rounded-lg border-2 border-dashed border-amber-500 bg-amber-400/15 shadow-sm"
               />
@@ -1202,10 +1237,10 @@ export function RichLectureNoteView({
                 {dragBox && (
                   <div
                     style={{
-                      left: dragBox.x,
-                      top: dragBox.y,
-                      width: dragBox.w,
-                      height: dragBox.h,
+                      left: `${dragBox.xPct}%`,
+                      top: `${dragBox.yPct}%`,
+                      width: `${dragBox.wPct}%`,
+                      height: `${dragBox.hPct}%`,
                     }}
                     className="pointer-events-none absolute rounded-lg border-2 border-indigo-600 bg-indigo-500/20"
                   />
@@ -1265,14 +1300,51 @@ export function RichLectureNoteView({
                 </div>
               </div>
             )}
+
+            {/* Fullscreen: Floating AI Drawer docked on opposite side of circled box so slide NEVER shifts */}
+            {activeSelection && isFullscreen && (
+              <div
+                className={`absolute top-3 bottom-3 z-40 w-[380px] max-w-[92%] flex flex-col justify-center ${
+                  activeSelection.box.xPct + activeSelection.box.wPct / 2 > 55
+                    ? 'left-3'
+                    : 'right-3'
+                }`}
+              >
+                <SlideAiTutorDrawer
+                  roomId={localSession.roomId}
+                  subject={
+                    deck?.subject ||
+                    (localSession.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ')
+                  }
+                  chapter={localSession.chapter}
+                  deckTitle={localSession.deckTitle}
+                  slideBadge={currentSlide.badge}
+                  slideTitle={currentSlide.title}
+                  slideFullContext={currentSlide.fullContext}
+                  targetKind={currentSlide.targetKind}
+                  originalItem={currentSlide.originalItem}
+                  selectedExcerpt={activeSelection.excerpt}
+                  croppedImageBase64={activeSelection.croppedImageBase64}
+                  onApplyImprovedItem={handleApplyImprovedItem}
+                  onReselect={() => {
+                    setActiveSelection(null);
+                    setSelectMode(true);
+                  }}
+                  onClose={() => setActiveSelection(null)}
+                />
+              </div>
+            )}
           </div>
 
-          {/* AI Clarification & Slide Rebuild Panel */}
-          {activeSelection && (
-            <div className={isFullscreen ? 'w-full lg:w-[400px] shrink-0' : 'w-full'}>
+          {/* Non-fullscreen: AI Clarification & Slide Rebuild Panel cleanly below slide */}
+          {activeSelection && !isFullscreen && (
+            <div className="w-full">
               <SlideAiTutorDrawer
                 roomId={localSession.roomId}
-                subject={deck?.subject || (localSession.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ')}
+                subject={
+                  deck?.subject ||
+                  (localSession.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ')
+                }
                 chapter={localSession.chapter}
                 deckTitle={localSession.deckTitle}
                 slideBadge={currentSlide.badge}
