@@ -136,6 +136,49 @@ export interface LectureSegment {
   questionCount: number;
 }
 
+export interface MathDiagramSpec {
+  type:
+    | 'unit_circle'
+    | 'right_triangle'
+    | 'parabola'
+    | 'trig_graph'
+    | 'number_line';
+  caption?: string;
+  // unit_circle
+  lineType?: 'cos' | 'sin' | 'tan';
+  value?: number;
+  valueLabel?: string;
+  anglesDeg?: number[];
+  angleLabels?: string[];
+  shadedArc?: [number, number];
+  showTriangle?: boolean;
+  // right_triangle
+  angleLabel?: string;
+  baseLabel?: string;
+  heightLabel?: string;
+  hypotenuseLabel?: string;
+  // parabola
+  a?: number;
+  p?: number;
+  q?: number;
+  vertexLabel?: string;
+  roots?: number[];
+  rootLabels?: string[];
+  shade?: 'above' | 'below' | 'none';
+  // trig_graph
+  func?: 'sin' | 'cos';
+  threshold?: number;
+  thresholdLabel?: string;
+  // number_line
+  points?: Array<{ value: number; label: string; closed?: boolean }>;
+  intervals?: Array<{
+    from: number;
+    to: number;
+    fromClosed?: boolean;
+    toClosed?: boolean;
+  }>;
+}
+
 export interface RichNoteSection {
   id: string;
   title: string;
@@ -149,6 +192,7 @@ export interface RichNoteSection {
   formula?: string;
   caution?: string;
   tip?: string;
+  diagram?: MathDiagramSpec;
 }
 
 export interface RichNoteExample {
@@ -160,6 +204,7 @@ export interface RichNoteExample {
   solutionSteps: string[];
   finalAnswer: string;
   commonMistake?: string;
+  diagram?: MathDiagramSpec;
 }
 
 export interface RichNoteQA {

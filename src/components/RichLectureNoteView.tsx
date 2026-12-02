@@ -28,6 +28,7 @@ import type {
   RichNoteSection,
   SlideKnowhow,
 } from '../types';
+import { inferMathDiagramFromText, MathDiagram } from './MathDiagram';
 import { MathText } from './MathText';
 import { PdfPageViewer } from './PdfPageViewer';
 import { SlideAiTutorDrawer } from './SlideAiTutorDrawer';
@@ -74,6 +75,7 @@ function extractCleanElementText(el: Element): string {
     return tex ? `$${tex}$` : '';
   }
   const clone = el.cloneNode(true) as Element;
+  clone.querySelectorAll('[data-no-extract="true"]').forEach((n) => n.remove());
   clone.querySelectorAll('.katex').forEach((kEl) => {
     const tex = kEl
       .querySelector('annotation[encoding="application/x-tex"]')
@@ -304,7 +306,11 @@ export function RichLectureNoteView({
       const icon =
         sec.kind === 'definition' ? '📖' : sec.kind === 'theorem' ? '📜' : '📌';
 
-      // Card A: Core Concept & Formula
+      // Card A: Core Concept & Formula (with visual math diagram when applicable!)
+      const secDiagram =
+        sec.diagram ??
+        inferMathDiagramFromText(`${sec.title} ${sec.content} ${sec.formula ?? ''}`);
+
       list.push({
         id: `sec-a-${idx}`,
         badge: `${icon} ポイント ${idx + 1}`,
@@ -335,21 +341,33 @@ export function RichLectureNoteView({
               {icon} {sec.title}
             </h3>
 
-            <div className="text-sm sm:text-base text-slate-800 leading-relaxed">
-              <MathText text={sec.content} />
-            </div>
+            <div
+              className={
+                secDiagram
+                  ? 'grid grid-cols-1 md:grid-cols-[1fr_250px] gap-4 items-center'
+                  : 'space-y-4'
+              }
+            >
+              <div className="space-y-3">
+                <div className="text-sm sm:text-base text-slate-800 leading-relaxed">
+                  <MathText text={sec.content} />
+                </div>
 
-            {sec.formula && (
-              <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-4 py-3 text-base sm:text-lg text-slate-900 overflow-x-auto">
-                <MathText
-                  text={
-                    sec.formula.includes('$')
-                      ? sec.formula
-                      : `$$${sec.formula}$$`
-                  }
-                />
+                {sec.formula && (
+                  <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-4 py-3 text-base sm:text-lg text-slate-900 overflow-x-auto">
+                    <MathText
+                      text={
+                        sec.formula.includes('$')
+                          ? sec.formula
+                          : `$$${sec.formula}$$`
+                      }
+                    />
+                  </div>
+                )}
               </div>
-            )}
+
+              {secDiagram && <MathDiagram spec={secDiagram} />}
+            </div>
 
             {onPracticeTopic && (
               <div className="pt-1">
@@ -469,11 +487,16 @@ export function RichLectureNoteView({
       });
     });
 
-    // Worked Examples (1 problem per slide, clean steps)
+    // Worked Examples (1 problem per slide, clean steps + visual math diagram!)
     note.examples.forEach((ex, ei) => {
       const bp = findBoardPage(ex.textbookPage, 0.7);
       const wsPage =
         ex.worksheetPage || getSlideMeta(deck, bp)?.worksheetPage || firstWorksheetPage;
+      const exDiagram =
+        ex.diagram ??
+        inferMathDiagramFromText(
+          `${ex.problem} ${ex.approach} ${ex.solutionSteps.join(' ')}`
+        );
       list.push({
         id: `ex-${ei}`,
         badge: `✏️ 例題 ${ei + 1}`,
@@ -493,29 +516,43 @@ export function RichLectureNoteView({
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-sm sm:text-base font-semibold text-slate-900">
               <MathText text={ex.problem} />
             </div>
-            {ex.approach && (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-amber-950">
-                <strong>💡 最初の一手:</strong>{' '}
-                <MathText text={ex.approach} />
+            <div
+              className={
+                exDiagram
+                  ? 'grid grid-cols-1 md:grid-cols-[1fr_250px] gap-4 items-start'
+                  : 'space-y-3'
+              }
+            >
+              <div className="space-y-2.5">
+                {ex.approach && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-amber-950">
+                    <strong>💡 最初の一手:</strong>{' '}
+                    <MathText text={ex.approach} />
+                  </div>
+                )}
+                <ol className="space-y-1.5 text-xs sm:text-sm">
+                  {ex.solutionSteps.map((step, si) => (
+                    <li key={si} className="flex items-start gap-2 text-slate-800">
+                      <span
+                        data-no-extract="true"
+                        className="shrink-0 px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[11px]"
+                      >
+                        {si + 1}
+                      </span>
+                      <span className="leading-relaxed">
+                        <MathText text={step} />
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+                {ex.finalAnswer && (
+                  <div className="text-sm sm:text-base font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">
+                    答え: <MathText text={ex.finalAnswer} />
+                  </div>
+                )}
               </div>
-            )}
-            <ol className="space-y-1.5 text-xs sm:text-sm">
-              {ex.solutionSteps.map((step, si) => (
-                <li key={si} className="flex items-start gap-2 text-slate-800">
-                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[11px]">
-                    {si + 1}
-                  </span>
-                  <span className="leading-relaxed">
-                    <MathText text={step} />
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {ex.finalAnswer && (
-              <div className="text-sm sm:text-base font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">
-                答え: <MathText text={ex.finalAnswer} />
-              </div>
-            )}
+              {exDiagram && <MathDiagram spec={exDiagram} />}
+            </div>
           </div>
         ),
       });

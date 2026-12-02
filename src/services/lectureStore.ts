@@ -34,6 +34,28 @@ function safeJsonParse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+/**
+ * Recursively remove `undefined` properties before writing to Firestore.
+ * Firestore rejects any document containing `undefined` field values.
+ */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((v) => v !== undefined)
+      .map((v) => stripUndefined(v)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function loadLocalSessions(roomId: string): LectureSession[] {
   return safeJsonParse<LectureSession[]>(
     localStorage.getItem(`${SESSIONS_LS_PREFIX}${roomId}`),
@@ -98,14 +120,16 @@ export async function persistLectureSession(
   roomId: string,
   session: LectureSession
 ): Promise<boolean> {
-  saveLocalSession(roomId, session);
+  const cleanSession = stripUndefined(session);
+  saveLocalSession(roomId, cleanSession);
   try {
-    await setDoc(doc(db, 'rooms', roomId, 'sessions', session.id), {
-      ...session,
+    await setDoc(doc(db, 'rooms', roomId, 'sessions', cleanSession.id), {
+      ...cleanSession,
       updatedAt: serverTimestamp(),
     });
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[persistLectureSession] Firestore save failed:', err);
     return false;
   }
 }
@@ -185,12 +209,26 @@ export function subscribeLectureSessions(
           updatedAtMs: Number(data.updatedAtMs ?? Date.now()),
         };
       });
-      // Merge with any local-only sessions not yet in cloud
-      const cloudIds = new Set(cloudSessions.map((s) => s.id));
-      const localOnly = loadLocalSessions(roomId).filter(
-        (s) => !cloudIds.has(s.id)
-      );
-      const merged = [...cloudSessions, ...localOnly].sort(
+      // Merge cloud and local: keep whichever has newer updatedAtMs (and never downgrade an AI-refined note)
+      const localById = new Map(loadLocalSessions(roomId).map((s) => [s.id, s]));
+      const mergedMap = new Map<string, LectureSession>();
+      for (const cs of cloudSessions) {
+        const ls = localById.get(cs.id);
+        if (
+          ls &&
+          ((ls.richNote?.generatedByAi && !cs.richNote?.generatedByAi) ||
+            ls.updatedAtMs > cs.updatedAtMs)
+        ) {
+          mergedMap.set(cs.id, ls);
+        } else {
+          mergedMap.set(cs.id, cs);
+          saveLocalSession(roomId, cs);
+        }
+      }
+      for (const ls of localById.values()) {
+        if (!mergedMap.has(ls.id)) mergedMap.set(ls.id, ls);
+      }
+      const merged = Array.from(mergedMap.values()).sort(
         (a, b) => b.startedAtMs - a.startedAtMs
       );
       onUpdate(merged, true);
@@ -208,10 +246,11 @@ export async function persistNoteComment(
   roomId: string,
   comment: NoteComment
 ): Promise<boolean> {
-  saveLocalComment(roomId, comment);
+  const clean = stripUndefined(comment);
+  saveLocalComment(roomId, clean);
   try {
-    await setDoc(doc(db, 'rooms', roomId, 'noteComments', comment.id), {
-      ...comment,
+    await setDoc(doc(db, 'rooms', roomId, 'noteComments', clean.id), {
+      ...clean,
       createdAt: serverTimestamp(),
     });
     return true;
@@ -429,10 +468,11 @@ export async function persistSlideKnowhow(
   roomId: string,
   item: SlideKnowhow
 ): Promise<boolean> {
-  saveLocalSlideKnowhow(roomId, item);
+  const clean = stripUndefined(item);
+  saveLocalSlideKnowhow(roomId, clean);
   try {
-    await setDoc(doc(db, 'rooms', roomId, 'slideKnowhow', item.id), {
-      ...item,
+    await setDoc(doc(db, 'rooms', roomId, 'slideKnowhow', clean.id), {
+      ...clean,
       createdAt: serverTimestamp(),
     });
     return true;

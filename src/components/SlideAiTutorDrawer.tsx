@@ -13,8 +13,36 @@ import {
   rebuildSlideAndExtractKnowhow,
   type SlideTargetKind,
 } from '../services/aiTutorService';
-import type { SlideKnowhow, SlideQaMessage } from '../types';
+import type { MathDiagramSpec, SlideKnowhow, SlideQaMessage } from '../types';
+import { inferMathDiagramFromText, MathDiagram } from './MathDiagram';
 import { MathText } from './MathText';
+
+function parseAiMessageWithDiagrams(
+  text: string,
+  fallbackContext: string
+): { cleanText: string; diagrams: MathDiagramSpec[] } {
+  const diagrams: MathDiagramSpec[] = [];
+  const cleanText = text
+    .replace(/```diagram\s*([\s\S]*?)```/gi, (_m, jsonStr: string) => {
+      try {
+        const obj = JSON.parse(jsonStr.trim()) as MathDiagramSpec;
+        if (obj && typeof obj.type === 'string') {
+          diagrams.push(obj);
+        }
+      } catch {
+        // ignore malformed diagram block
+      }
+      return '';
+    })
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (diagrams.length === 0) {
+    const inferred = inferMathDiagramFromText(`${text}\n${fallbackContext}`);
+    if (inferred) diagrams.push(inferred);
+  }
+  return { cleanText, diagrams };
+}
 
 interface SlideAiTutorDrawerProps {
   roomId: string;
@@ -231,31 +259,44 @@ export function SlideAiTutorDrawer({
           </div>
         )}
 
-        {messages.map((m, idx) => (
-          <div
-            key={idx}
-            className={`flex ${
-              m.role === 'student' ? 'justify-end' : 'justify-start'
-            }`}
-          >
+        {messages.map((m, idx) => {
+          const parsedAi =
+            m.role === 'ai'
+              ? parseAiMessageWithDiagrams(m.text, selectedExcerpt)
+              : null;
+          return (
             <div
-              className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed ${
-                m.role === 'student'
-                  ? 'bg-indigo-600 text-white rounded-br-sm'
-                  : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm shadow-xs'
+              key={idx}
+              className={`flex ${
+                m.role === 'student' ? 'justify-end' : 'justify-start'
               }`}
             >
-              {m.role === 'ai' && (
-                <span className="block text-[10px] font-bold text-indigo-600 mb-1">
-                  ✨ AI先生の解説
-                </span>
-              )}
-              <div className="whitespace-pre-wrap">
-                <MathText text={m.text} />
+              <div
+                className={`max-w-[94%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed space-y-2 ${
+                  m.role === 'student'
+                    ? 'bg-indigo-600 text-white rounded-br-sm'
+                    : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm shadow-xs'
+                }`}
+              >
+                {m.role === 'ai' && (
+                  <span className="block text-[10px] font-bold text-indigo-600">
+                    ✨ AI先生の解説
+                  </span>
+                )}
+                {parsedAi && parsedAi.diagrams.length > 0 && (
+                  <div className="space-y-2">
+                    {parsedAi.diagrams.map((d, di) => (
+                      <MathDiagram key={di} spec={d} compact />
+                    ))}
+                  </div>
+                )}
+                <div className="whitespace-pre-wrap">
+                  <MathText text={parsedAi ? parsedAi.cleanText : m.text} />
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {loading && (
           <div className="flex items-center gap-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 w-fit">

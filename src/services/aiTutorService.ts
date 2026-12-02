@@ -4,6 +4,7 @@ import type {
   DeckInfo,
   LectureSegment,
   MessageData,
+  MathDiagramSpec,
   RichLectureNote,
   SlideKnowhow,
   SlideQaMessage,
@@ -291,7 +292,8 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
         "steps": ["Step 1: まず〇〇を確認する", "Step 2: 次に△△を変形する", "Step 3: 最後に答えを求める"],
         "formula": "$$\\\\sin^2\\\\theta + \\\\cos^2\\\\theta = 1$$",
         "caution": "生徒がつまずきやすい具体的な罠・符号ミスなど",
-        "tip": "覚え方のコツや、土台となる中学・前単元の前提知識リマインダー"
+        "tip": "覚え方のコツや、土台となる中学・前単元の前提知識リマインダー",
+        "diagram": { "type": "unit_circle | right_triangle | parabola | trig_graph | number_line", "lineType": "cos | sin", "value": 0.866, "valueLabel": "√3/2", "anglesDeg": [30, 330], "angleLabels": ["π/6", "11π/6"], "showTriangle": true, "caption": "図の簡潔な説明（図が役立つ場合のみ付与）" }
       }
     ],
     "classQA": [
@@ -313,7 +315,8 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
           "Step 3: （仕上げ）"
         ],
         "finalAnswer": "最終的な答え（$...$ 数式使用）",
-        "commonMistake": "ここでやりがちなミスとその防ぎ方"
+        "commonMistake": "ここでやりがちなミスとその防ぎ方",
+        "diagram": { "type": "unit_circle | right_triangle | parabola | trig_graph | number_line", "lineType": "cos | sin", "value": 0.866, "valueLabel": "√3/2", "anglesDeg": [30, 330], "angleLabels": ["π/6", "11π/6"], "showTriangle": true, "caption": "この例題を図で理解するポイント" }
       }
     ],
     "formulaGuide": [
@@ -408,6 +411,12 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
                   formula: s.formula ? String(s.formula) : undefined,
                   caution: s.caution ? String(s.caution) : undefined,
                   tip: s.tip ? String(s.tip) : undefined,
+                  diagram:
+                    s.diagram &&
+                    typeof s.diagram === 'object' &&
+                    typeof (s.diagram as Record<string, unknown>).type === 'string'
+                      ? (s.diagram as MathDiagramSpec)
+                      : undefined,
                 }))
               : fallbackRich.sections,
           classQA: rawQA
@@ -435,6 +444,12 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
             commonMistake: ex.commonMistake
               ? String(ex.commonMistake)
               : undefined,
+            diagram:
+              ex.diagram &&
+              typeof ex.diagram === 'object' &&
+              typeof (ex.diagram as Record<string, unknown>).type === 'string'
+                ? (ex.diagram as MathDiagramSpec)
+                : undefined,
           })),
           formulaGuide: rawGuide
             .map((g) => ({
@@ -1292,16 +1307,21 @@ export async function explainConfusedSlideRegion(params: {
           .join('\n')
       : '（これが最初の質問）';
 
-  const prompt = `あなたは高校${params.subject}の生徒に寄り添う超わかりやすい個別指導の先生です。
-生徒が講義スライドのわかりづらい部分を四角く囲んで質問してくれました。
-生徒が「なるほど！わかった！」と心から納得するまで、やさしく段階的に解説してください。
+  const prompt = `あなたは高校${params.subject}の超わかりやすい個別指導の先生です。
+生徒がスライドのわかりづらい部分を四角く囲んで質問しました。
 
-【ルール】
-1. いきなり難しい専門用語を使わず、囲んだ箇所の「なぜそうなるのか」「途中式で何が起きているのか」をかみ砕いて説明する。
-2. 必要に応じて具体例（小さな数字を入れてみる等）やイメージ図的な言葉のたとえを使う。
-3. 数式は必ず LaTeX 記法（インライン $...$、独立数式 $$...$$）で書く。
-4. 1回の返答はスマホ・PCで読みやすい長さ（3〜6段落、箇条書き活用）にまとめる。
-5. 最後に「この説明でピンときましたか？まだモヤモヤする箇所があればそのまま聞いてください！」と一言添える。
+【厳守ルール（わかりやすさ最優先）】
+1. **前置き・挨拶は一切禁止**（「質問ありがとう！」「モヤモヤするよね」等のムダな共感文は書かず、1行目から核心に入る）。
+2. 必ず以下の構成で簡潔・明快に答える：
+   - **結論（ひとことで）**: 1〜2文で「なぜそうなるか」の核心をズバリ書く。
+   - **図解ブロック（単位円・直角三角形・放物線・グラフ・数直線が有効なときは必ず出す！）**:
+     \`\`\`diagram
+     {"type":"unit_circle","lineType":"cos","value":0.866,"valueLabel":"√3/2","anglesDeg":[30,330],"angleLabels":["π/6","11π/6"],"showTriangle":true,"caption":"単位円上の x=√3/2 と 1:2:√3 の三角形"}
+     \`\`\`
+     ※使える type: "unit_circle" / "right_triangle" (angleLabel, baseLabel, heightLabel, hypotenuseLabel) / "parabola" (a, p, q, vertexLabel, roots, rootLabels) / "trig_graph" (func, threshold, thresholdLabel) / "number_line" (points, intervals)
+   - **ステップ解説**: 番号付きで3〜4行以内、途中式を省かず具体例を交えて説明。
+3. 数式は必ず LaTeX（$...$）で囲む。
+4. 最後に1行だけ「まだ疑問が残る部分があれば続けて聞いてください。」と添える。
 
 【単元・スライド情報】
 - 単元: ${params.subject} ${params.deckTitle}
