@@ -1,4 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
 import { findPrerequisitesForTopic } from '../data/mathPrerequisites';
 import type {
   AdaptiveProblem,
@@ -10,40 +9,25 @@ import type {
 } from '../types';
 import { getRecommendedTestsForTopic } from './materialsService';
 
-const GEMINI_KEY_LS = 'classpulse_gemini_api_key';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
-export function getStoredGeminiApiKey(): string {
-  const envKey =
-    (import.meta.env?.VITE_GEMINI_API_KEY as string | undefined) ?? '';
-  if (envKey.trim()) return envKey.trim();
-  try {
-    return (localStorage.getItem(GEMINI_KEY_LS) ?? '').trim();
-  } catch {
-    return '';
+async function callServerGemini(
+  prompt: string,
+  jsonMode = false
+): Promise<string> {
+  const res = await fetch('/api/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, jsonMode, model: GEMINI_MODEL }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    text?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
   }
-}
-
-export function setStoredGeminiApiKey(key: string): void {
-  try {
-    if (key.trim()) {
-      localStorage.setItem(GEMINI_KEY_LS, key.trim());
-    } else {
-      localStorage.removeItem(GEMINI_KEY_LS);
-    }
-  } catch {
-    // ignore
-  }
-}
-
-function getGenAIClient(): GoogleGenAI | null {
-  const key = getStoredGeminiApiKey();
-  if (!key) return null;
-  try {
-    return new GoogleGenAI({ apiKey: key });
-  } catch {
-    return null;
-  }
+  return (data.text ?? '').trim();
 }
 
 /**
@@ -80,7 +64,6 @@ export async function generateLectureNotes(
     };
   }
 
-  const ai = getGenAIClient();
   const subject = (deck.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ') as
     | '数学Ⅰ'
     | '数学Ⅱ';
@@ -125,9 +108,8 @@ export async function generateLectureNotes(
 
   let aiErrorMsg = '';
 
-  if (ai) {
-    try {
-      const prompt = `あなたは高校${subject}の最高峰のカリスマ教員兼・教材編集者です。
+  try {
+    const prompt = `あなたは高校${subject}の最高峰のカリスマ教員兼・教材編集者です。
 生徒が「授業を忘れてしまっても、この資料だけを読めば授業を思い出し、自力でワークシートやテストの問題を解ける」レベルの、圧倒的にわかりやすい自習用講義資料を JSON で作成してください。
 
 【絶対厳守ルール】
@@ -215,13 +197,7 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
   ]
 }`;
 
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: { responseMimeType: 'application/json' },
-      });
-
-      const raw = (response.text ?? '').trim();
+      const raw = await callServerGemini(prompt, true);
       const jsonMatch = raw.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]) as {
@@ -365,12 +341,9 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
           })),
         };
       }
-    } catch (err) {
-      aiErrorMsg = err instanceof Error ? err.message : String(err);
-      console.error('Gemini generateLectureNotes error:', err);
-    }
-  } else {
-    aiErrorMsg = 'Gemini APIキーが未設定です';
+  } catch (err) {
+    aiErrorMsg = err instanceof Error ? err.message : String(err);
+    console.error('Gemini generateLectureNotes error:', err);
   }
 
   // Deterministic structured fallback
@@ -551,25 +524,18 @@ export async function generateCommentHint(params: {
     .map((p) => `「${p.title}（${p.grade}）」(${p.formula})`)
     .join('、');
 
-  const ai = getGenAIClient();
-  if (ai) {
-    try {
-      const prompt = `高校数学Ⅰの優しい先生として、生徒の疑問に4行以内でわかりやすくヒントを出してください。
+  try {
+    const prompt = `高校数学Ⅰの優しい先生として、生徒の疑問に4行以内でわかりやすくヒントを出してください。
 必ず「つまずきの原因になりやすい前提知識（中学数学や前の単元）」にも1文で触れてフォローしてください。
 単元: ${params.deckTitle} / テーマ: ${params.topic}
 関連する前提知識: ${prereqSummary}
 教科書: ${params.textbookPage ? `p.${params.textbookPage}` : '該当ページ'} / ワークシート: p.${params.worksheetPage}
 先生の解説ログ: ${params.transcript.slice(0, 300) || 'なし'}
 生徒の質問: ${params.questionText}`;
-      const res = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-      });
-      const text = (res.text ?? '').trim();
-      if (text) return text;
-    } catch {
-      // fallback below
-    }
+    const text = await callServerGemini(prompt, false);
+    if (text) return text;
+  } catch {
+    // fallback below
   }
   return `💡 ヒント（${params.topic}）: まずは土台となる前提知識 ${prereqSummary} を確認してから、ワークシート p.${params.worksheetPage} の解答PDFで「最初の1行目の式変形」を見比べてみましょう！`;
 }
@@ -588,10 +554,8 @@ export async function generateSimilarProblemsForPage(params: {
   difficulty: 'basic' | 'standard' | 'challenge';
 }): Promise<AdaptiveProblem[]> {
   const subject = params.subject ?? (params.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ');
-  const ai = getGenAIClient();
-  if (ai) {
-    try {
-      const prompt = `あなたは高校${subject}の先生です。生徒が「このページの類題を解きたい！」と言っています。
+  try {
+    const prompt = `あなたは高校${subject}の先生です。生徒が「このページの類題を解きたい！」と言っています。
 以下のページ内容にぴったり合った4択の類題を3問作成してください。
 単元: ${params.deckTitle}
 テーマ: ${params.topic}
@@ -609,42 +573,37 @@ export async function generateSimilarProblemsForPage(params: {
     "explanation": "わかりやすい途中式と解説"
   }
 ]`;
-      const res = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-      });
-      const raw = (res.text ?? '').trim();
-      const arrMatch = raw.match(/\[[\s\S]*\]/);
-      if (arrMatch) {
-        const parsed = JSON.parse(arrMatch[0]) as Array<{
-          topic: string;
-          question: string;
-          choices: string[];
-          answer: string;
-          hints: string[];
-          explanation: string;
-        }>;
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.slice(0, 3).map((p, i) => ({
-            id: `sim_prob_${Date.now()}_${i}`,
-            chapter: params.chapter,
-            deckId: params.deckId,
-            topic: p.topic || params.topic,
-            difficulty: params.difficulty,
-            textbookPage: params.textbookPage,
-            worksheetPage: params.worksheetPage,
-            question: p.question,
-            choices: p.choices,
-            answer: p.answer,
-            hints: p.hints ?? [],
-            explanation: p.explanation ?? '',
-            source: 'ai' as const,
-          }));
-        }
+    const raw = await callServerGemini(prompt, true);
+    const arrMatch = raw.match(/\[[\s\S]*\]/);
+    if (arrMatch) {
+      const parsed = JSON.parse(arrMatch[0]) as Array<{
+        topic: string;
+        question: string;
+        choices: string[];
+        answer: string;
+        hints: string[];
+        explanation: string;
+      }>;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.slice(0, 3).map((p, i) => ({
+          id: `sim_prob_${Date.now()}_${i}`,
+          chapter: params.chapter,
+          deckId: params.deckId,
+          topic: p.topic || params.topic,
+          difficulty: params.difficulty,
+          textbookPage: params.textbookPage,
+          worksheetPage: params.worksheetPage,
+          question: p.question,
+          choices: p.choices,
+          answer: p.answer,
+          hints: p.hints ?? [],
+          explanation: p.explanation ?? '',
+          source: 'ai' as const,
+        }));
       }
-    } catch {
-      // fallback below
     }
+  } catch {
+    // fallback below
   }
   return [0, 1, 2].map((i) => ({
     ...generateProceduralProblem(
@@ -1102,18 +1061,16 @@ export async function generateAdaptiveProblems(params: {
   const deckId = targetLog?.deckId || params.fallbackDeckId || 'm1-ch1-s1';
   const topicHint = targetLog?.topic || '';
 
-  const ai = getGenAIClient();
-  if (ai) {
-    try {
-      const weakSummary = params.weakLogs
-        .slice(0, 5)
-        .map(
-          (l) =>
-            `${l.deckTitle} p.${l.slidePage}（${l.topic}）: ${l.detail || l.eventType}`
-        )
-        .join('\n');
+  try {
+    const weakSummary = params.weakLogs
+      .slice(0, 5)
+      .map(
+        (l) =>
+          `${l.deckTitle} p.${l.slidePage}（${l.topic}）: ${l.detail || l.eventType}`
+      )
+      .join('\n');
 
-      const prompt = `あなたは高校数学Ⅰの個別指導AIです。生徒の「わからない」履歴に合わせて、4択の確認演習問題を3問作成してください。
+    const prompt = `あなたは高校数学の個別指導AIです。生徒の「わからない」履歴に合わせて、4択の確認演習問題を3問作成してください。
 難易度: ${params.difficulty}
 対象の章: 第${chapter}章
 生徒のつまずき履歴:
@@ -1130,42 +1087,37 @@ ${weakSummary || `第${chapter}章の基本復習`}
     "explanation": "わかりやすい解説"
   }
 ]`;
-      const res = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-      });
-      const raw = (res.text ?? '').trim();
-      const arrMatch = raw.match(/\[[\s\S]*\]/);
-      if (arrMatch) {
-        const parsed = JSON.parse(arrMatch[0]) as Array<{
-          topic: string;
-          question: string;
-          choices: string[];
-          answer: string;
-          hints: string[];
-          explanation: string;
-        }>;
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.slice(0, 3).map((p, i) => ({
-            id: `ai_prob_${Date.now()}_${i}`,
-            chapter,
-            deckId,
-            topic: p.topic || topicHint || `第${chapter}章`,
-            difficulty: params.difficulty,
-            textbookPage: targetLog?.textbookPage ?? null,
-            worksheetPage: targetLog?.worksheetPage ?? 1,
-            question: p.question,
-            choices: p.choices,
-            answer: p.answer,
-            hints: p.hints ?? [],
-            explanation: p.explanation ?? '',
-            source: 'ai' as const,
-          }));
-        }
+    const raw = await callServerGemini(prompt, true);
+    const arrMatch = raw.match(/\[[\s\S]*\]/);
+    if (arrMatch) {
+      const parsed = JSON.parse(arrMatch[0]) as Array<{
+        topic: string;
+        question: string;
+        choices: string[];
+        answer: string;
+        hints: string[];
+        explanation: string;
+      }>;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.slice(0, 3).map((p, i) => ({
+          id: `ai_prob_${Date.now()}_${i}`,
+          chapter,
+          deckId,
+          topic: p.topic || topicHint || `第${chapter}章`,
+          difficulty: params.difficulty,
+          textbookPage: targetLog?.textbookPage ?? null,
+          worksheetPage: targetLog?.worksheetPage ?? 1,
+          question: p.question,
+          choices: p.choices,
+          answer: p.answer,
+          hints: p.hints ?? [],
+          explanation: p.explanation ?? '',
+          source: 'ai' as const,
+        }));
       }
-    } catch {
-      // Fall back to procedural generator
     }
+  } catch {
+    // Fall back to procedural generator
   }
 
   return [0, 1, 2].map((i) =>

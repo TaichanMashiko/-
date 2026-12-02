@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Download,
   FileText,
-  KeyRound,
   Maximize2,
   Mic,
   MicOff,
@@ -18,11 +17,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useLectureRecorder } from '../hooks/useLectureRecorder';
-import {
-  generateLectureNotes,
-  getStoredGeminiApiKey,
-  setStoredGeminiApiKey,
-} from '../services/aiTutorService';
+import { generateLectureNotes } from '../services/aiTutorService';
 import {
   persistLectureSession,
   syncRoomSlideState,
@@ -113,10 +108,6 @@ export function TeacherSlideProjector({
   const [manualMemo, setManualMemo] = useState('');
   const [isFinalizing, setIsFinalizing] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
-
-  // API key settings popover
-  const [showApiModal, setShowApiModal] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState(() => getStoredGeminiApiKey());
 
   const projectorRef = useRef<HTMLDivElement | null>(null);
   const segmentsRef = useRef<LectureSegment[]>(segments);
@@ -648,22 +639,8 @@ export function TeacherSlideProjector({
             </label>
           </div>
 
-          {/* Start / End Lecture + AI Settings */}
+          {/* Start / End Lecture */}
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowApiModal((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
-                getStoredGeminiApiKey()
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
-              }`}
-              title="Gemini APIキー設定（任意）"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>{getStoredGeminiApiKey() ? 'AI連携ON' : 'AI設定'}</span>
-            </button>
-
             {!activeSession ? (
               <button
                 type="button"
@@ -690,44 +667,6 @@ export function TeacherSlideProjector({
             )}
           </div>
         </div>
-
-        {/* Optional Gemini API Key Drawer */}
-        {showApiModal && (
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="space-y-0.5">
-              <p className="font-semibold text-slate-800">
-                Gemini API キー（任意・ブラウザ内のみ保存）
-              </p>
-              <p className="text-[11px] text-slate-500">
-                設定すると講義記録のAI要約や生徒ごとの演習問題生成がさらに高度になります（未設定でも標準エンジンで動作します）。
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="password"
-                value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder="AIza..."
-                className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md w-56"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setStoredGeminiApiKey(apiKeyInput);
-                  setShowApiModal(false);
-                  showToast(
-                    apiKeyInput.trim()
-                      ? 'Gemini APIキーを保存しました'
-                      : 'APIキーをクリアしました'
-                  );
-                }}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
-              >
-                保存
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Linked Metadata Bar (Slide <-> Textbook <-> Worksheet) */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
