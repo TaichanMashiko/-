@@ -9,6 +9,7 @@ import type {
 import { getRecommendedTestsForTopic } from './materialsService';
 
 const GEMINI_KEY_LS = 'classpulse_gemini_api_key';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export function getStoredGeminiApiKey(): string {
   const envKey =
@@ -88,11 +89,12 @@ export async function generateLectureNotes(
         topic: seg.topic,
         problemTag: seg.problemTag,
         confusionCount: seg.confusionCount,
-        transcript: seg.transcript.slice(0, 600),
+        transcript: seg.transcript.slice(0, 1200),
       }));
 
-      const prompt = `あなたは高校${subject}のベテラン教員兼書記アシスタントです。
-以下の授業録音文字起こし・スライド進行・つまずきデータから、生徒がワークシートや10分間テストを見ながら復習しやすい、構造化された日本語の「講義記録」をJSON形式で作成してください。
+      const prompt = `あなたは高校${subject}の優秀な教員兼・授業ノート編集者です。
+以下は授業中に音声認識で録音された「生の文字起こし」とスライド進行データです。
+生の文字起こしには言い淀み（「えー」「あの」「まあ」等）や誤変換が含まれます。そのまま転記するのではなく、**生徒が復習ノートとして読んで一目で理解できる綺麗な日本語の講義記録**に構造化して整理してください。
 
 単元: ${deck.title}
 関連する前提知識: ${prereqChain.prerequisites.map((p) => `${p.title}（${p.grade}）`).join(' / ')}
@@ -100,23 +102,29 @@ export async function generateLectureNotes(
 区間データ:
 ${JSON.stringify(compactSegments, null, 2)}
 
-以下のJSON形式のみで返答してください（マークダウン記法は不要）:
+要件:
+1. 音声認識の誤変換や数式表現（「エックス二乗」→「x²」、「ルート」→「√」等）を自然な数学表現に補正する。
+2. 話し言葉や重複を削ぎ落とし、板書ノートのような簡潔・明快な文章にする。
+3. 各スライドの aiNote は「ポイント」「解き方の手順」「注意点」がわかるように2〜3文で丁寧に整理する（文字起こしが短いスライドでも、テーマと教科書/ワークページを踏まえて復習ポイントを補う）。
+
+以下のJSON形式のみで返答してください:
 {
-  "summary": "【今回のねらい】と【授業全体の流れ・重要ポイント】を生徒向けにわかりやすく3〜4文でまとめた要約",
+  "summary": "今回の授業のねらいと全体の流れを3〜4文でわかりやすくまとめた総括",
   "keyPoints": [
-    "【重要公式・用語】...",
-    "【解法のコツ】...",
-    "【つまずき注意＆前提知識】...",
+    "【重要公式・定義】...",
+    "【解法ステップ・コツ】...",
+    "【つまずき注意・前提知識】...",
     "【おすすめ復習】対応ワークシート・10分間テストの活用法"
   ],
   "segmentNotes": [
-    { "slidePage": 数値, "aiNote": "このスライドでの解説要点・式変形のポイント・つまずきやすい箇所のフォロー（2文程度）" }
+    { "slidePage": 数値, "aiNote": "整理されたわかりやすい講義メモ（2〜3文）" }
   ]
 }`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL,
         contents: prompt,
+        config: { responseMimeType: 'application/json' },
       });
 
       const raw = (response.text ?? '').trim();
@@ -129,7 +137,7 @@ ${JSON.stringify(compactSegments, null, 2)}
         };
         const noteByPage = new Map<number, string>();
         for (const item of parsed.segmentNotes ?? []) {
-          noteByPage.set(item.slidePage, item.aiNote);
+          noteByPage.set(Number(item.slidePage), item.aiNote);
         }
         return {
           summary:
@@ -146,8 +154,8 @@ ${JSON.stringify(compactSegments, null, 2)}
           })),
         };
       }
-    } catch {
-      // Fall through to deterministic summary
+    } catch (err) {
+      console.error('Gemini generateLectureNotes error:', err);
     }
   }
 
@@ -262,7 +270,7 @@ export async function generateCommentHint(params: {
 先生の解説ログ: ${params.transcript.slice(0, 300) || 'なし'}
 生徒の質問: ${params.questionText}`;
       const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL,
         contents: prompt,
       });
       const text = (res.text ?? '').trim();
@@ -310,7 +318,7 @@ export async function generateSimilarProblemsForPage(params: {
   }
 ]`;
       const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL,
         contents: prompt,
       });
       const raw = (res.text ?? '').trim();
@@ -831,7 +839,7 @@ ${weakSummary || `第${chapter}章の基本復習`}
   }
 ]`;
       const res = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: GEMINI_MODEL,
         contents: prompt,
       });
       const raw = (res.text ?? '').trim();

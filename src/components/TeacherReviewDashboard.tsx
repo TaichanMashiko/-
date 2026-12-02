@@ -6,13 +6,16 @@ import {
   Clock,
   FileText,
   MessageSquare,
+  RefreshCw,
   Send,
   Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
+import { generateLectureNotes } from '../services/aiTutorService';
 import {
   deleteLectureSession,
+  persistLectureSession,
   persistNoteComment,
   toggleNoteCommentResolved,
 } from '../services/lectureStore';
@@ -32,6 +35,7 @@ interface TeacherReviewDashboardProps {
   studentLogs: StudentLearningLog[];
   initialSessionId?: string;
   onSessionDeleted?: (sessionId: string) => void;
+  onSessionUpdated?: (session: LectureSession) => void;
 }
 
 export function TeacherReviewDashboard({
@@ -43,6 +47,7 @@ export function TeacherReviewDashboard({
   studentLogs,
   initialSessionId,
   onSessionDeleted,
+  onSessionUpdated,
 }: TeacherReviewDashboardProps) {
   const [selectedSessionId, setSelectedSessionId] = useState<string>(
     () => initialSessionId || sessions[0]?.id || ''
@@ -50,6 +55,33 @@ export function TeacherReviewDashboard({
   const [replyTargetKey, setReplyTargetKey] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [resummarizingId, setResummarizingId] = useState<string | null>(null);
+  const [resummarizeMsg, setResummarizeMsg] = useState<string | null>(null);
+
+  const handleResummarizeSession = async (session: LectureSession) => {
+    const targetDeck = getDeckById(session.deckId);
+    if (!targetDeck || resummarizingId) return;
+    setResummarizingId(session.id);
+    setResummarizeMsg(null);
+    try {
+      const generated = await generateLectureNotes(targetDeck, session.segments);
+      const updated: LectureSession = {
+        ...session,
+        summary: generated.summary,
+        keyPoints: generated.keyPoints,
+        segments: generated.segments,
+        updatedAtMs: Date.now(),
+      };
+      await persistLectureSession(roomId, updated);
+      onSessionUpdated?.(updated);
+      setResummarizeMsg('AIで講義記録を整理・更新しました！');
+      window.setTimeout(() => setResummarizeMsg(null), 4000);
+    } catch {
+      setResummarizeMsg('AI整理中にエラーが発生しました。もう一度お試しください。');
+    } finally {
+      setResummarizingId(null);
+    }
+  };
 
   const handleDeleteSession = async (session: LectureSession) => {
     const ok = window.confirm(
@@ -319,7 +351,24 @@ export function TeacherReviewDashboard({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={resummarizingId === activeSession.id}
+                    onClick={() => void handleResummarizeSession(activeSession)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        resummarizingId === activeSession.id ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>
+                      {resummarizingId === activeSession.id
+                        ? 'AIで整理中...'
+                        : 'AIで講義記録を整理し直す'}
+                    </span>
+                  </button>
                   {deck?.worksheetAnswerPdfUrl && (
                     <a
                       href={deck.worksheetAnswerPdfUrl}
@@ -341,6 +390,12 @@ export function TeacherReviewDashboard({
                   </button>
                 </div>
               </div>
+
+              {resummarizeMsg && (
+                <div className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+                  {resummarizeMsg}
+                </div>
+              )}
 
               <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3.5">
                 {activeSession.summary}
@@ -445,12 +500,14 @@ export function TeacherReviewDashboard({
                     )}
 
                     {seg.transcript && (
-                      <div className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2.5 whitespace-pre-wrap leading-relaxed">
-                        <span className="block text-[10px] font-bold text-slate-400 mb-1">
-                          音声文字起こし・メモ
-                        </span>
-                        {seg.transcript}
-                      </div>
+                      <details className="text-xs text-slate-600">
+                        <summary className="cursor-pointer font-semibold text-slate-400 hover:text-slate-600 text-[11px]">
+                          元の音声文字起こし・メモを見る
+                        </summary>
+                        <div className="mt-1.5 bg-slate-50 rounded-lg p-2.5 whitespace-pre-wrap leading-relaxed border border-slate-200">
+                          {seg.transcript}
+                        </div>
+                      </details>
                     )}
 
                     {segComments.length > 0 && (

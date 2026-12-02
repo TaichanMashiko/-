@@ -750,6 +750,11 @@ export function TeacherView({ user, roomId, onLeave }: TeacherViewProps) {
             onSessionDeleted={(deletedId) => {
               setSessions((prev) => prev.filter((s) => s.id !== deletedId));
             }}
+            onSessionUpdated={(updated) => {
+              setSessions((prev) =>
+                prev.map((s) => (s.id === updated.id ? updated : s))
+              );
+            }}
           />
         )}
 
