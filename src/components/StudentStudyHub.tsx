@@ -55,6 +55,7 @@ interface StudentStudyHubProps {
   comments: NoteComment[];
   myLogs: StudentLearningLog[];
   initialTab?: 'worksheet' | 'practice';
+  onOpenFullNotes?: () => void;
 }
 
 type MaterialViewMode =
@@ -73,6 +74,7 @@ export function StudentStudyHub({
   comments,
   myLogs,
   initialTab = 'worksheet',
+  onOpenFullNotes,
 }: StudentStudyHubProps) {
   const availableSubjects = useMemo(() => getAvailableSubjects(), []);
   const initialDeck = useMemo(
@@ -658,15 +660,13 @@ export function StudentStudyHub({
                     リンクされた講義記録
                   </h2>
                 </div>
-                {activeSession && (
+                {onOpenFullNotes && (
                   <button
                     type="button"
-                    onClick={() => setShowAllSegments((v) => !v)}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
+                    onClick={onOpenFullNotes}
+                    className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
                   >
-                    {showAllSegments
-                      ? `ワーク p.${wsPage} のみに絞る`
-                      : '授業全体を表示'}
+                    全体表示で大きく読む
                   </button>
                 )}
               </div>

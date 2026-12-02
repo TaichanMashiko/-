@@ -13,8 +13,17 @@ interface MathTextProps {
 export function MathText({ text, className = '' }: MathTextProps) {
   if (!text) return null;
 
+  // Normalize accidental unwrapped LaTeX if entire string looks like a pure formula with backslashes
+  const normalized =
+    !text.includes('$') && /\\(frac|sin|cos|tan|sqrt|theta|pi|sum|lim|int|le|ge|neq|pm|cdot|times)\b/.test(text)
+      ? text.replace(
+          /((?:\\[a-zA-Z]+(?:\{[^}]*\})*|[a-zA-Z0-9^_+\-=().,/<>|\s]){3,})/g,
+          (m) => (m.includes('\\') ? `$${m.trim()}$` : m)
+        )
+      : text;
+
   // Split by $$...$$ (display math) or $...$ (inline math)
-  const parts = text.split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g);
+  const parts = normalized.split(/(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g);
 
   return (
     <span className={className}>

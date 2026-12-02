@@ -48,6 +48,7 @@ import {
   QUICK_PHRASES,
   setStoredLastSentAt,
 } from '../utils/identity';
+import { LectureArchiveDashboard } from './LectureArchiveDashboard';
 import { Mascot } from './Mascot';
 import { StudentStudyHub } from './StudentStudyHub';
 
@@ -59,7 +60,7 @@ interface StudentViewProps {
   onLeave: () => void;
 }
 
-type StudentTab = 'live' | 'worksheet' | 'practice';
+type StudentTab = 'live' | 'notes' | 'worksheet' | 'practice';
 
 function parseRoomSnapshotData(
   roomId: string,
@@ -788,6 +789,23 @@ export function StudentView({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('notes')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer ${
+                activeTab === 'notes'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+              <span>講義記録一覧</span>
+              {sessions.length > 0 && (
+                <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-blue-100 text-blue-700 font-bold">
+                  {sessions.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('worksheet')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition-colors cursor-pointer ${
                 activeTab === 'worksheet'
@@ -796,7 +814,7 @@ export function StudentView({
               }`}
             >
               <FileText className="w-3.5 h-3.5 text-emerald-600" />
-              <span>ワーク＆講義記録</span>
+              <span>ワーク＆テスト</span>
             </button>
             <button
               type="button"
@@ -959,6 +977,17 @@ export function StudentView({
               </div>
             )}
           </div>
+        ) : activeTab === 'notes' ? (
+          <LectureArchiveDashboard
+            roomId={roomId}
+            role="student"
+            userUid={user.uid}
+            userName={anonId}
+            userEmail={user.email ?? ''}
+            sessions={sessions}
+            comments={comments}
+            onPracticeTopic={() => setActiveTab('practice')}
+          />
         ) : (
           <StudentStudyHub
             key={activeTab}
@@ -970,6 +999,7 @@ export function StudentView({
             comments={comments}
             myLogs={myLogs}
             initialTab={activeTab === 'practice' ? 'practice' : 'worksheet'}
+            onOpenFullNotes={() => setActiveTab('notes')}
           />
         )}
       </main>

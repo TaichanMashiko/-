@@ -182,6 +182,9 @@ export interface RichNoteFormulaGuide {
 }
 
 export interface RichLectureNote {
+  generatedByAi?: boolean;
+  aiError?: string;
+  tags?: string[];
   learningGoal: string;
   comprehensionOverview: string;
   sections: RichNoteSection[];

@@ -123,23 +123,17 @@ export async function generateLectureNotes(
       kind: m.kind,
     }));
 
+  let aiErrorMsg = '';
+
   if (ai) {
     try {
       const prompt = `あなたは高校${subject}の最高峰のカリスマ教員兼・教材編集者です。
 生徒が「授業を忘れてしまっても、この資料だけを読めば授業を思い出し、自力でワークシートやテストの問題を解ける」レベルの、圧倒的にわかりやすい自習用講義資料を JSON で作成してください。
 
-【重要：理解度に合わせた丁寧さの調整】
-以下のデータには、単なる音声文字起こしだけでなく：
-1. 実際に授業で映した「スライドの本文抜粋・問題番号・教科書ページ・ワークシートページ」
-2. 先生の口頭説明（文字起こし）
-3. 生徒がどのスライドで「わからない！」を押したか（studentConfusionCount）
-4. 生徒が授業中に実際に送った疑問・コメント（studentQuestions / allLiveQuestions）
-がすべて揃っています。
-
-これらを総合的に分析し、**「この説明でこれだけつまずき・質問が出たなら、ここはこのくらい噛み砕いて途中式を1行も省略せず丁寧に書かないといけない」** という教育的判断を反映してください！
-- つまずきや質問があったトピックは \`highConfusion: true\` にし、\`steps\`（1ステップずつの超ていねいな手順）と \`caution\`（つまずきポイント）、\`tip\`（中学・前単元の前提知識リマインダー）を特に手厚く書いてください。
-- 話し言葉の言い淀み（「えー」「あの」等）や音声認識の誤変換は完全に除去し、洗練された教科書・参考書レベルの日本語にしてください。
-- スライドの本文抜粋や問題番号（例1・問1など）を積極的に活かし、授業で扱った具体的な例題を「考え方 → Stepごとの完全途中式 → 答え → よくあるミス」で再現してください。
+【絶対厳守ルール】
+1. 音声認識の生の文字起こしには「じゃあ行きます」「チーター（θの誤変換）」「コサインAが3/2（計算途中の言い間違い等）」のような話し言葉や誤変換が含まれます。**生の文字起こしを絶対にそのまま転記せず**、数学的に正しく精査・清書した教科書・参考書レベルの美しい日本語に書き直してください。
+2. スライド本文・教科書ページ・ワークシートページ・生徒のつまずき回数・生徒の質問を統合し、つまずきや質問が多かった箇所は \`highConfusion: true\` にして、途中式を1行も省略しない超ていねいな \`steps\` と前提知識 \`tip\` を書いてください。
+3. 必ず数式は LaTeX 記法（インラインは $...$、独立数式は $$...$$）で囲んでください（例: $\\sin^2\\theta + \\cos^2\\theta = 1$）。JSON内のバックスラッシュは二重エスケープ（\\\\frac, \\\\sin, \\\\theta 等）してください。
 
 【授業メタ情報】
 - 科目・単元: ${subject} ${deck.title}
@@ -152,15 +146,12 @@ ${JSON.stringify(slideContextList, null, 2)}
 【授業中に生徒から届いた質問・コメント一覧】
 ${JSON.stringify(allLiveQuestions, null, 2)}
 
-【数式ルール】
-- 数式は必ず LaTeX 記法（インラインは $...$、独立数式は $$...$$）を使ってください。
-- JSON内のバックスラッシュは必ず二重エスケープ（\\\\frac, \\\\sin, \\\\sqrt など）してください。
-
 以下のJSON形式のみで返答してください:
 {
   "summary": "授業全体の総括（2〜3文）",
   "keyPoints": ["重要ポイント1", "重要ポイント2", "重要ポイント3"],
   "richNote": {
+    "tags": ["分野タグ1（例: 三角関数）", "内容タグ2（例: 相互関係）", "ワーク内容タグ3"],
     "learningGoal": "今回の授業で自力でできるようになること（具体的に1〜2文）",
     "comprehensionOverview": "今回の授業の理解度・つまずき傾向の分析と、復習で特に力を入れるべき箇所のアドバイス（2文）",
     "sections": [
@@ -169,12 +160,12 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
         "title": "わかりやすいセクション見出し",
         "importance": 3,
         "kind": "definition または theorem または concept",
-        "highConfusion": true または false,
-        "textbookPage": 数値またはnull,
-        "worksheetPage": 数値またはnull,
-        "content": "授業を思い出せる丁寧な解説本文（LaTeX数式可）",
+        "highConfusion": true,
+        "textbookPage": 131,
+        "worksheetPage": 1,
+        "content": "話し言葉を完全に除去し、精査したわかりやすい解説本文（$...$ 数式使用）",
         "steps": ["Step 1: まず〇〇を確認する", "Step 2: 次に△△を変形する", "Step 3: 最後に答えを求める"],
-        "formula": "重要な公式（LaTeX、不要なら空文字）",
+        "formula": "$$\\\\sin^2\\\\theta + \\\\cos^2\\\\theta = 1$$",
         "caution": "生徒がつまずきやすい具体的な罠・符号ミスなど",
         "tip": "覚え方のコツや、土台となる中学・前単元の前提知識リマインダー"
       }
@@ -182,23 +173,22 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
     "classQA": [
       {
         "studentQuestion": "授業中に出た生徒の疑問（またはつまずきから想定される代表的な疑問）",
-        "answer": "先生の解説を踏まえた、モヤモヤが一発で晴れる丁寧な回答（LaTeX数式可）",
-        "slidePage": 数値またはnull
+        "answer": "先生の解説を踏まえた、モヤモヤが一発で晴れる丁寧な回答（$...$ 数式使用）"
       }
     ],
     "examples": [
       {
-        "title": "例題1: 〇〇の解法（教科書 p.X / ワーク p.Y 対応）",
-        "textbookPage": 数値またはnull,
-        "worksheetPage": 数値またはnull,
-        "problem": "具体的な問題文（LaTeX数式可）",
+        "title": "例題1: 〇〇の解法",
+        "textbookPage": 131,
+        "worksheetPage": 1,
+        "problem": "具体的な問題文（$...$ 数式使用）",
         "approach": "最初の一手・どこに着目すればよいか（1〜2文）",
         "solutionSteps": [
           "Step 1: （途中式と理由）",
           "Step 2: （途中式と理由）",
           "Step 3: （仕上げ）"
         ],
-        "finalAnswer": "最終的な答え（LaTeX数式可）",
+        "finalAnswer": "最終的な答え（$...$ 数式使用）",
         "commonMistake": "ここでやりがちなミスとその防ぎ方"
       }
     ],
@@ -211,17 +201,17 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
     ],
     "selfChecks": [
       {
-        "question": "授業内容だけで自力で解けるか試す確認問題（LaTeX数式可）",
+        "question": "授業内容だけで自力で解けるか試す確認問題（$...$ 数式使用）",
         "choices": ["選択肢1", "選択肢2", "選択肢3", "選択肢4"],
         "answer": "正解の選択肢（choicesのいずれかと完全一致）",
-        "explanation": "なぜその答えになるかの明快な解説（LaTeX数式可）"
+        "explanation": "なぜその答えになるかの明快な解説（$...$ 数式使用）"
       }
     ],
     "summaryPoints": ["今日の最重要ポイント1", "今日の最重要ポイント2", "今日の最重要ポイント3"],
     "nextStudyAction": "次に開くべきワークシートのページ番号と、おすすめ10分間テストの案内"
   },
   "segmentNotes": [
-    { "slidePage": 数値, "aiNote": "このスライドでの要点（1〜2文）" }
+    { "slidePage": 1, "aiNote": "このスライドでの要点（1〜2文）" }
   ]
 }`;
 
@@ -237,7 +227,7 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
         const parsed = JSON.parse(jsonMatch[0]) as {
           summary?: string;
           keyPoints?: string[];
-          richNote?: Partial<RichLectureNote>;
+          richNote?: Record<string, unknown>;
           segmentNotes?: { slidePage: number; aiNote: string }[];
         };
         const noteByPage = new Map<number, string>();
@@ -250,16 +240,38 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
           prereqChain.prerequisites,
           recTests.map((t) => t.title)
         );
-        const rn = parsed.richNote ?? {};
+        const rn = (parsed.richNote ?? {}) as Record<string, unknown>;
+        const rawSections = Array.isArray(rn.sections)
+          ? (rn.sections as Array<Record<string, unknown>>)
+          : [];
+        const rawQA = Array.isArray(rn.classQA)
+          ? (rn.classQA as Array<Record<string, unknown>>)
+          : [];
+        const rawExamples = Array.isArray(rn.examples)
+          ? (rn.examples as Array<Record<string, unknown>>)
+          : [];
+        const rawGuide = Array.isArray(rn.formulaGuide)
+          ? (rn.formulaGuide as Array<Record<string, unknown>>)
+          : [];
+        const rawChecks = Array.isArray(rn.selfChecks)
+          ? (rn.selfChecks as Array<Record<string, unknown>>)
+          : [];
+
         const richNote: RichLectureNote = {
-          learningGoal: rn.learningGoal || fallbackRich.learningGoal,
+          generatedByAi: true,
+          tags: Array.isArray(rn.tags)
+            ? rn.tags.map(String).filter(Boolean).slice(0, 6)
+            : fallbackRich.tags,
+          learningGoal:
+            String(rn.learningGoal || '') || fallbackRich.learningGoal,
           comprehensionOverview:
-            rn.comprehensionOverview || fallbackRich.comprehensionOverview,
+            String(rn.comprehensionOverview || '') ||
+            fallbackRich.comprehensionOverview,
           sections:
-            rn.sections && rn.sections.length > 0
-              ? rn.sections.map((s, idx) => ({
-                  id: s.id || `sec-${idx + 1}`,
-                  title: s.title || `ポイント ${idx + 1}`,
+            rawSections.length > 0
+              ? rawSections.map((s, idx) => ({
+                  id: String(s.id || `sec-${idx + 1}`),
+                  title: String(s.title || `ポイント ${idx + 1}`),
                   importance: (s.importance === 1 || s.importance === 2
                     ? s.importance
                     : 3) as 1 | 2 | 3,
@@ -268,51 +280,73 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
                       ? s.kind
                       : 'concept',
                   highConfusion: Boolean(s.highConfusion),
-                  textbookPage: s.textbookPage ?? null,
-                  worksheetPage: s.worksheetPage ?? null,
-                  content: s.content || '',
+                  textbookPage:
+                    s.textbookPage != null ? Number(s.textbookPage) : null,
+                  worksheetPage:
+                    s.worksheetPage != null ? Number(s.worksheetPage) : null,
+                  content: String(s.content || ''),
                   steps: Array.isArray(s.steps)
-                    ? s.steps.filter(Boolean)
+                    ? s.steps.map(String).filter(Boolean)
                     : undefined,
-                  formula: s.formula || undefined,
-                  caution: s.caution || undefined,
-                  tip: s.tip || undefined,
+                  formula: s.formula ? String(s.formula) : undefined,
+                  caution: s.caution ? String(s.caution) : undefined,
+                  tip: s.tip ? String(s.tip) : undefined,
                 }))
               : fallbackRich.sections,
-          classQA: Array.isArray(rn.classQA) ? rn.classQA : [],
-          examples: Array.isArray(rn.examples)
-            ? rn.examples.map((ex) => ({
-                title: ex.title || '例題',
-                textbookPage: ex.textbookPage ?? null,
-                worksheetPage: ex.worksheetPage ?? null,
-                problem: ex.problem || '',
-                approach: ex.approach || '',
-                solutionSteps: Array.isArray(ex.solutionSteps)
-                  ? ex.solutionSteps
-                  : [],
-                finalAnswer: ex.finalAnswer || '',
-                commonMistake: ex.commonMistake || undefined,
-              }))
-            : fallbackRich.examples,
-          formulaGuide: Array.isArray(rn.formulaGuide)
-            ? rn.formulaGuide
-            : fallbackRich.formulaGuide,
-          selfChecks: Array.isArray(rn.selfChecks)
-            ? rn.selfChecks.filter(
-                (q) =>
-                  q &&
-                  q.question &&
-                  Array.isArray(q.choices) &&
-                  q.choices.length >= 2 &&
-                  q.answer
-              )
-            : [],
+          classQA: rawQA
+            .map((q) => ({
+              studentQuestion: String(q.studentQuestion || q.question || ''),
+              answer: String(q.answer || ''),
+              slidePage:
+                q.slidePage != null ? Number(q.slidePage) : undefined,
+            }))
+            .filter((q) => q.studentQuestion && q.answer),
+          examples: rawExamples.map((ex) => ({
+            title: String(ex.title || '例題'),
+            textbookPage:
+              ex.textbookPage != null ? Number(ex.textbookPage) : null,
+            worksheetPage:
+              ex.worksheetPage != null ? Number(ex.worksheetPage) : null,
+            problem: String(ex.problem || ''),
+            approach: String(ex.approach || ''),
+            solutionSteps: Array.isArray(ex.solutionSteps)
+              ? ex.solutionSteps.map(String).filter(Boolean)
+              : ex.solution
+                ? [String(ex.solution)]
+                : [],
+            finalAnswer: String(ex.finalAnswer || ''),
+            commonMistake: ex.commonMistake
+              ? String(ex.commonMistake)
+              : undefined,
+          })),
+          formulaGuide: rawGuide
+            .map((g) => ({
+              condition: String(g.condition || g.name || ''),
+              formula: String(g.formula || ''),
+              note: String(g.note || g.description || ''),
+            }))
+            .filter((g) => g.condition || g.formula),
+          selfChecks: rawChecks
+            .map((q) => {
+              const ch = Array.isArray(q.choices)
+                ? q.choices.map(String)
+                : Array.isArray(q.options)
+                  ? q.options.map(String)
+                  : [];
+              return {
+                question: String(q.question || ''),
+                choices: ch,
+                answer: String(q.answer || ''),
+                explanation: String(q.explanation || ''),
+              };
+            })
+            .filter((q) => q.question && q.choices.length >= 2 && q.answer),
           summaryPoints:
-            rn.summaryPoints && rn.summaryPoints.length > 0
-              ? rn.summaryPoints
+            Array.isArray(rn.summaryPoints) && rn.summaryPoints.length > 0
+              ? rn.summaryPoints.map(String)
               : fallbackRich.summaryPoints,
           nextStudyAction:
-            rn.nextStudyAction || fallbackRich.nextStudyAction,
+            String(rn.nextStudyAction || '') || fallbackRich.nextStudyAction,
         };
 
         return {
@@ -332,8 +366,11 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
         };
       }
     } catch (err) {
+      aiErrorMsg = err instanceof Error ? err.message : String(err);
       console.error('Gemini generateLectureNotes error:', err);
     }
+  } else {
+    aiErrorMsg = 'Gemini APIキーが未設定です';
   }
 
   // Deterministic structured fallback
@@ -361,12 +398,16 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
   return {
     summary,
     keyPoints: buildFallbackKeyPoints(deck, segments),
-    richNote: buildFallbackRichNote(
-      deck,
-      segments,
-      prereqChain.prerequisites,
-      recTests.map((t) => t.title)
-    ),
+    richNote: {
+      ...buildFallbackRichNote(
+        deck,
+        segments,
+        prereqChain.prerequisites,
+        recTests.map((t) => t.title)
+      ),
+      generatedByAi: false,
+      aiError: aiErrorMsg || undefined,
+    },
     segments: segments.map((seg) => ({
       ...seg,
       aiNote: seg.aiNote || buildFallbackSegmentNote(seg),
@@ -386,14 +427,29 @@ function buildFallbackRichNote(
   recTestTitles: string[]
 ): RichLectureNote {
   const uniqueTopics = Array.from(
-    new Set(segments.map((s) => s.topic).filter(Boolean))
+    new Set(
+      segments
+        .map((s) => s.topic)
+        .filter((t) => t && !/^p\.\d+$/i.test(t.trim()) && t.length >= 2)
+    )
   ).slice(0, 4);
+  if (uniqueTopics.length === 0) {
+    uniqueTopics.push(deck.chapterName || deck.title);
+  }
   const wsPages = Array.from(
     new Set(segments.map((s) => s.worksheetPage).filter((p) => p > 0))
   );
 
   return {
-    learningGoal: `${deck.title}（${uniqueTopics.join('・') || '基本事項'}）の考え方を理解し、ワークシートの問題を自力で解けるようになる。`,
+    generatedByAi: false,
+    tags: [
+      deck.subject || '数学Ⅰ',
+      deck.chapterName,
+      wsPages.length > 0
+        ? `ワーク p.${Math.min(...wsPages)}〜${Math.max(...wsPages)}`
+        : 'ワークシート',
+    ].filter(Boolean),
+    learningGoal: `${deck.title}（${uniqueTopics.join('・')}）の考え方を理解し、ワークシートの問題を自力で解けるようになる。`,
     comprehensionOverview:
       '授業の進行とつまずきポイントをもとに、復習しやすい順で整理しています。わからない箇所は前提知識とワーク解答を合わせて確認しましょう。',
     sections: uniqueTopics.map((topic, idx) => {
@@ -407,9 +463,7 @@ function buildFallbackRichNote(
         highConfusion: Boolean(seg && seg.confusionCount > 0),
         textbookPage: seg?.textbookPage ?? null,
         worksheetPage: seg?.worksheetPage ?? null,
-        content: seg?.transcript
-          ? seg.transcript.slice(0, 260)
-          : `${topic} の基本事項と解き方を、教科書・ワークシートと合わせて確認しましょう。`,
+        content: `${topic} について、定義・公式の意味を確認し、ワークシートの該当問題と解答の手順を見比べながら解けるようにしましょう。`,
         formula: pr?.formula,
         tip: pr
           ? `${pr.grade}で学んだ「${pr.title}」が土台になります。${pr.summary}`
