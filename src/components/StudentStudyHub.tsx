@@ -41,8 +41,10 @@ import type {
   RoomData,
   StudentLearningLog,
 } from '../types';
+import { MathText } from './MathText';
 import { PdfPageViewer } from './PdfPageViewer';
 import { PrerequisiteFollowUpCard } from './PrerequisiteFollowUpCard';
+import { RichLectureNoteView } from './RichLectureNoteView';
 
 interface StudentStudyHubProps {
   user: User;
@@ -681,24 +683,32 @@ export function StudentStudyHub({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-100 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between text-[11px] text-indigo-700 font-semibold">
-                      <span>{activeSession.deckTitle}</span>
-                      <span>
-                        板書 p.{activeSession.startPage}〜{activeSession.endPage}
-                      </span>
+                  {activeSession.richNote ? (
+                    <div className="max-h-[42vh] overflow-y-auto pr-1">
+                      <RichLectureNoteView session={activeSession} compact />
                     </div>
-                    <p className="text-slate-700 leading-relaxed">
-                      {activeSession.summary}
-                    </p>
-                    {activeSession.keyPoints.length > 0 && (
-                      <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-700 pt-1">
-                        {activeSession.keyPoints.map((kp, i) => (
-                          <li key={i}>{kp}</li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
+                  ) : (
+                    <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-100 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between text-[11px] text-indigo-700 font-semibold">
+                        <span>{activeSession.deckTitle}</span>
+                        <span>
+                          板書 p.{activeSession.startPage}〜{activeSession.endPage}
+                        </span>
+                      </div>
+                      <p className="text-slate-700 leading-relaxed">
+                        <MathText text={activeSession.summary} />
+                      </p>
+                      {activeSession.keyPoints.length > 0 && (
+                        <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-700 pt-1">
+                          {activeSession.keyPoints.map((kp, i) => (
+                            <li key={i}>
+                              <MathText text={kp} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
 
                   <div className="space-y-2.5 max-h-[54vh] overflow-y-auto pr-1">
                     {linkedSegments.map((seg) => {
@@ -762,7 +772,7 @@ export function StudentStudyHub({
 
                           {seg.aiNote && (
                             <p className="text-xs text-slate-700 leading-relaxed bg-white rounded-lg p-2 border border-slate-200">
-                              {seg.aiNote}
+                              <MathText text={seg.aiNote} />
                             </p>
                           )}
 

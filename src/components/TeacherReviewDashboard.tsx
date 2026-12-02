@@ -25,6 +25,8 @@ import type {
   NoteComment,
   StudentLearningLog,
 } from '../types';
+import { MathText } from './MathText';
+import { RichLectureNoteView } from './RichLectureNoteView';
 
 interface TeacherReviewDashboardProps {
   roomId: string;
@@ -69,6 +71,7 @@ export function TeacherReviewDashboard({
         ...session,
         summary: generated.summary,
         keyPoints: generated.keyPoints,
+        richNote: generated.richNote,
         segments: generated.segments,
         updatedAtMs: Date.now(),
       };
@@ -397,21 +400,29 @@ export function TeacherReviewDashboard({
                 </div>
               )}
 
-              <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3.5">
-                {activeSession.summary}
-              </p>
+              {activeSession.richNote ? (
+                <RichLectureNoteView session={activeSession} />
+              ) : (
+                <>
+                  <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+                    <MathText text={activeSession.summary} />
+                  </p>
 
-              {activeSession.keyPoints.length > 0 && (
-                <div className="space-y-1.5">
-                  <h3 className="text-xs font-bold text-slate-800">
-                    重要ポイント
-                  </h3>
-                  <ul className="space-y-1 text-xs text-slate-700 list-disc pl-5">
-                    {activeSession.keyPoints.map((pt, i) => (
-                      <li key={i}>{pt}</li>
-                    ))}
-                  </ul>
-                </div>
+                  {activeSession.keyPoints.length > 0 && (
+                    <div className="space-y-1.5">
+                      <h3 className="text-xs font-bold text-slate-800">
+                        重要ポイント
+                      </h3>
+                      <ul className="space-y-1 text-xs text-slate-700 list-disc pl-5">
+                        {activeSession.keyPoints.map((pt, i) => (
+                          <li key={i}>
+                            <MathText text={pt} />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
               )}
 
               {/* Confusion Heatmap Bar */}
@@ -495,7 +506,7 @@ export function TeacherReviewDashboard({
 
                     {seg.aiNote && (
                       <p className="text-xs text-slate-800 bg-indigo-50/70 border border-indigo-100 rounded-lg p-2.5 leading-relaxed">
-                        {seg.aiNote}
+                        <MathText text={seg.aiNote} />
                       </p>
                     )}
 

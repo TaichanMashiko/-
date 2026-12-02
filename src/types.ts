@@ -136,6 +136,37 @@ export interface LectureSegment {
   questionCount: number;
 }
 
+export interface RichNoteSection {
+  id: string;
+  title: string;
+  importance: 1 | 2 | 3;
+  kind: 'definition' | 'theorem' | 'concept';
+  content: string;
+  formula?: string;
+  caution?: string;
+  tip?: string;
+}
+
+export interface RichNoteExample {
+  title: string;
+  problem: string;
+  solution: string;
+}
+
+export interface RichNoteFormulaGuide {
+  condition: string;
+  formula: string;
+  note: string;
+}
+
+export interface RichLectureNote {
+  learningGoal: string;
+  sections: RichNoteSection[];
+  examples: RichNoteExample[];
+  formulaGuide: RichNoteFormulaGuide[];
+  summaryPoints: string[];
+}
+
 export interface LectureSession {
   id: string;
   roomId: string;
@@ -155,6 +186,7 @@ export interface LectureSession {
   status: 'live' | 'ended';
   summary: string;
   keyPoints: string[];
+  richNote?: RichLectureNote;
   segments: LectureSegment[];
   confusedPages: Record<string, number>;
   unresolvedQuestionCount: number;

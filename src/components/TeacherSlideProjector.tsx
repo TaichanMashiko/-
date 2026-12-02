@@ -421,6 +421,7 @@ export function TeacherSlideProjector({
       worksheetPageRange,
       summary: generated.summary,
       keyPoints: generated.keyPoints,
+      richNote: generated.richNote,
       segments: generated.segments,
       confusedPages,
       unresolvedQuestionCount: sessionMessages.filter((m) => !m.resolved).length,

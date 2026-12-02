@@ -168,6 +168,10 @@ export function subscribeLectureSessions(
           keyPoints: Array.isArray(data.keyPoints)
             ? data.keyPoints.map(String)
             : [],
+          richNote:
+            data.richNote && typeof data.richNote === 'object'
+              ? (data.richNote as LectureSession['richNote'])
+              : undefined,
           segments: Array.isArray(data.segments) ? data.segments : [],
           confusedPages:
             data.confusedPages && typeof data.confusedPages === 'object'

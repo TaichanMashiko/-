@@ -4,6 +4,7 @@ import type {
   AdaptiveProblem,
   DeckInfo,
   LectureSegment,
+  RichLectureNote,
   StudentLearningLog,
 } from '../types';
 import { getRecommendedTestsForTopic } from './materialsService';
@@ -55,12 +56,20 @@ export async function generateLectureNotes(
 ): Promise<{
   summary: string;
   keyPoints: string[];
+  richNote: RichLectureNote;
   segments: LectureSegment[];
 }> {
   if (segments.length === 0) {
     return {
       summary: `${deck.title} の授業記録です。`,
       keyPoints: ['記録されたスライド区間がありません。'],
+      richNote: {
+        learningGoal: `${deck.title} の基本事項を理解する。`,
+        sections: [],
+        examples: [],
+        formulaGuide: [],
+        summaryPoints: ['記録されたスライド区間がありません。'],
+      },
       segments,
     };
   }
@@ -92,32 +101,56 @@ export async function generateLectureNotes(
         transcript: seg.transcript.slice(0, 1200),
       }));
 
-      const prompt = `あなたは高校${subject}の優秀な教員兼・授業ノート編集者です。
+      const prompt = `あなたは高校${subject}のベテラン教員兼・学習サイト（3VMath形式）の編集者です。
 以下は授業中に音声認識で録音された「生の文字起こし」とスライド進行データです。
-生の文字起こしには言い淀み（「えー」「あの」「まあ」等）や誤変換が含まれます。そのまま転記するのではなく、**生徒が復習ノートとして読んで一目で理解できる綺麗な日本語の講義記録**に構造化して整理してください。
+生の文字起こしにある言い淀み（「えー」「あの」「まあ」等）や誤変換を取り除き、**3VMath の授業まとめページのように「学習目標 → 定義・公式・定理（重要度★・間違いやすいポイント・コツ/前提リマインダー付き）→ 例題（解答解説付き）→ 公式の使い分けガイド → まとめ」** の構成で美しい講義記録を JSON で作成してください。
 
 単元: ${deck.title}
-関連する前提知識: ${prereqChain.prerequisites.map((p) => `${p.title}（${p.grade}）`).join(' / ')}
+関連する前提知識: ${prereqChain.prerequisites.map((p) => `${p.title}（${p.grade}）: ${p.formula}`).join(' / ')}
 関連する確認テスト: ${recTests.slice(0, 3).map((t) => t.title).join(' / ')}
 区間データ:
 ${JSON.stringify(compactSegments, null, 2)}
 
-要件:
-1. 音声認識の誤変換や数式表現（「エックス二乗」→「x²」、「ルート」→「√」等）を自然な数学表現に補正する。
-2. 話し言葉や重複を削ぎ落とし、板書ノートのような簡潔・明快な文章にする。
-3. 各スライドの aiNote は「ポイント」「解き方の手順」「注意点」がわかるように2〜3文で丁寧に整理する（文字起こしが短いスライドでも、テーマと教科書/ワークページを踏まえて復習ポイントを補う）。
+数式ルール:
+- 数式は必ず LaTeX 記法（インラインは $...$、独立数式は $$...$$）を使ってください（例: $x^2 - 4x + 3 = 0$, $$S = \\frac{1}{2}bc\\sin A$$）。
+- JSON内のバックスラッシュは必ず二重エスケープ（\\\\frac, \\\\sin など）してください。
 
 以下のJSON形式のみで返答してください:
 {
-  "summary": "今回の授業のねらいと全体の流れを3〜4文でわかりやすくまとめた総括",
-  "keyPoints": [
-    "【重要公式・定義】...",
-    "【解法ステップ・コツ】...",
-    "【つまずき注意・前提知識】...",
-    "【おすすめ復習】対応ワークシート・10分間テストの活用法"
-  ],
+  "summary": "今回の授業全体のわかりやすい総括（2〜3文）",
+  "keyPoints": ["重要ポイント1", "重要ポイント2", "重要ポイント3"],
+  "richNote": {
+    "learningGoal": "今回の授業でできるようになること（1文）",
+    "sections": [
+      {
+        "id": "sec-1",
+        "title": "セクション見出し",
+        "importance": 3,
+        "kind": "definition または theorem または concept",
+        "content": "わかりやすい説明本文（LaTeX数式可）",
+        "formula": "重要な公式（LaTeX、不要なら空文字）",
+        "caution": "間違いやすいポイント（不要なら空文字）",
+        "tip": "覚え方のコツや中学・前単元の前提リマインダー（不要なら空文字）"
+      }
+    ],
+    "examples": [
+      {
+        "title": "例題1: 〇〇を求める",
+        "problem": "問題文（LaTeX数式可）",
+        "solution": "途中式を含めたわかりやすい解答・解説（LaTeX数式可）"
+      }
+    ],
+    "formulaGuide": [
+      {
+        "condition": "どんな問題・条件のときか",
+        "formula": "使う公式（$...$）",
+        "note": "使い分けのポイント"
+      }
+    ],
+    "summaryPoints": ["まとめ1", "まとめ2", "まとめ3"]
+  },
   "segmentNotes": [
-    { "slidePage": 数値, "aiNote": "整理されたわかりやすい講義メモ（2〜3文）" }
+    { "slidePage": 数値, "aiNote": "このスライドでの解説要点（2文、LaTeX数式可）" }
   ]
 }`;
 
@@ -133,12 +166,49 @@ ${JSON.stringify(compactSegments, null, 2)}
         const parsed = JSON.parse(jsonMatch[0]) as {
           summary?: string;
           keyPoints?: string[];
+          richNote?: Partial<RichLectureNote>;
           segmentNotes?: { slidePage: number; aiNote: string }[];
         };
         const noteByPage = new Map<number, string>();
         for (const item of parsed.segmentNotes ?? []) {
           noteByPage.set(Number(item.slidePage), item.aiNote);
         }
+        const fallbackRich = buildFallbackRichNote(
+          deck,
+          segments,
+          prereqChain.prerequisites
+        );
+        const richNote: RichLectureNote = {
+          learningGoal:
+            parsed.richNote?.learningGoal || fallbackRich.learningGoal,
+          sections:
+            parsed.richNote?.sections && parsed.richNote.sections.length > 0
+              ? parsed.richNote.sections.map((s, idx) => ({
+                  id: s.id || `sec-${idx + 1}`,
+                  title: s.title || `ポイント ${idx + 1}`,
+                  importance: (s.importance === 1 || s.importance === 2
+                    ? s.importance
+                    : 3) as 1 | 2 | 3,
+                  kind:
+                    s.kind === 'definition' || s.kind === 'theorem'
+                      ? s.kind
+                      : 'concept',
+                  content: s.content || '',
+                  formula: s.formula || undefined,
+                  caution: s.caution || undefined,
+                  tip: s.tip || undefined,
+                }))
+              : fallbackRich.sections,
+          examples: parsed.richNote?.examples ?? fallbackRich.examples,
+          formulaGuide:
+            parsed.richNote?.formulaGuide ?? fallbackRich.formulaGuide,
+          summaryPoints:
+            parsed.richNote?.summaryPoints &&
+            parsed.richNote.summaryPoints.length > 0
+              ? parsed.richNote.summaryPoints
+              : fallbackRich.summaryPoints,
+        };
+
         return {
           summary:
             parsed.summary ||
@@ -147,6 +217,7 @@ ${JSON.stringify(compactSegments, null, 2)}
             parsed.keyPoints && parsed.keyPoints.length > 0
               ? parsed.keyPoints
               : buildFallbackKeyPoints(deck, segments),
+          richNote,
           segments: segments.map((seg) => ({
             ...seg,
             aiNote:
@@ -159,7 +230,7 @@ ${JSON.stringify(compactSegments, null, 2)}
     }
   }
 
-  // Deterministic high-quality structured fallback
+  // Deterministic structured fallback
   const startSlide = segments[0].slidePage;
   const endSlide = segments[segments.length - 1].slidePage;
   const tbPages = segments
@@ -184,10 +255,49 @@ ${JSON.stringify(compactSegments, null, 2)}
   return {
     summary,
     keyPoints: buildFallbackKeyPoints(deck, segments),
+    richNote: buildFallbackRichNote(deck, segments, prereqChain.prerequisites),
     segments: segments.map((seg) => ({
       ...seg,
       aiNote: seg.aiNote || buildFallbackSegmentNote(seg),
     })),
+  };
+}
+
+function buildFallbackRichNote(
+  deck: DeckInfo,
+  segments: LectureSegment[],
+  prereqs: Array<{ title: string; grade: string; summary: string; formula: string }>
+): RichLectureNote {
+  const uniqueTopics = Array.from(
+    new Set(segments.map((s) => s.topic).filter(Boolean))
+  ).slice(0, 4);
+
+  return {
+    learningGoal: `${deck.title}（${uniqueTopics.join('・') || '基本事項'}）の考え方を理解し、ワークシートの問題を自力で解けるようになる。`,
+    sections: uniqueTopics.map((topic, idx) => {
+      const seg = segments.find((s) => s.topic === topic);
+      const pr = prereqs[idx % Math.max(1, prereqs.length)];
+      return {
+        id: `sec-${idx + 1}`,
+        title: topic,
+        importance: 3 as const,
+        kind: idx === 0 ? ('definition' as const) : ('theorem' as const),
+        content: seg?.transcript
+          ? seg.transcript.slice(0, 220)
+          : `${topic} の基本事項と解き方を、教科書・ワークシートと合わせて確認しましょう。`,
+        formula: pr?.formula,
+        tip: pr
+          ? `${pr.grade}で学んだ「${pr.title}」が土台になります。${pr.summary}`
+          : undefined,
+      };
+    }),
+    examples: [],
+    formulaGuide: prereqs.slice(0, 2).map((p) => ({
+      condition: p.title,
+      formula: p.formula,
+      note: p.grade,
+    })),
+    summaryPoints: buildFallbackKeyPoints(deck, segments),
   };
 }
 
