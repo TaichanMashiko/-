@@ -678,14 +678,23 @@ export function StudentStudyHub({
                     この単元の講義記録はまだありません
                   </p>
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    先生が授業を開始・終了すると、ワークシート・10分間テストと連動した講義記録がここに表示されます。
+                    先生が授業を開始・終了すると、ワークシート・10分間テストと連動したわかりやすい自習用講義資料がここに表示されます。
                   </p>
                 </div>
               ) : (
                 <div className="space-y-3">
                   {activeSession.richNote ? (
-                    <div className="max-h-[42vh] overflow-y-auto pr-1">
-                      <RichLectureNoteView session={activeSession} compact />
+                    <div className="max-h-[64vh] overflow-y-auto pr-1">
+                      <RichLectureNoteView
+                        session={activeSession}
+                        compact
+                        onPracticeTopic={(topic, tbPage) =>
+                          void handlePracticeSimilarForCurrentPage(
+                            topic,
+                            tbPage
+                          )
+                        }
+                      />
                     </div>
                   ) : (
                     <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-100 space-y-1.5 text-xs">
@@ -698,188 +707,105 @@ export function StudentStudyHub({
                       <p className="text-slate-700 leading-relaxed">
                         <MathText text={activeSession.summary} />
                       </p>
-                      {activeSession.keyPoints.length > 0 && (
-                        <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-700 pt-1">
-                          {activeSession.keyPoints.map((kp, i) => (
-                            <li key={i}>
-                              <MathText text={kp} />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
                     </div>
                   )}
 
-                  <div className="space-y-2.5 max-h-[54vh] overflow-y-auto pr-1">
-                    {linkedSegments.map((seg) => {
-                      const segComments = comments.filter(
-                        (c) =>
-                          c.sessionId === activeSession.id &&
-                          c.slidePage === seg.slidePage
-                      );
-                      const isCommenting = commentTargetPage === seg.slidePage;
-                      return (
-                        <div
-                          key={seg.id}
-                          className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2"
+                  {/* Clean Comment / "ここがわからない" Box directly under the Lecture Note */}
+                  <div className="pt-2 border-t border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-800 flex items-center gap-1">
+                        <MessageSquarePlus className="w-3.5 h-3.5 text-rose-600" />
+                        <span>この講義記録でわからないところを質問</span>
+                      </span>
+                      <div className="flex items-center gap-1 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() => setCommentKind('confused')}
+                          className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                            commentKind === 'confused'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono-tabular font-bold">
-                                板書 p.{seg.slidePage}
-                              </span>
-                              {seg.textbookPage && (
-                                <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">
-                                  教科書 p.{seg.textbookPage}
-                                </span>
-                              )}
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
-                                ワーク p.{seg.worksheetPage}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handlePracticeSimilarForCurrentPage(
-                                    seg.topic,
-                                    seg.textbookPage
-                                  )
-                                }
-                                className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
-                              >
-                                類題
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCommentTargetPage(
-                                    isCommenting ? null : seg.slidePage
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer"
-                              >
-                                <MessageSquarePlus className="w-3.5 h-3.5" />
-                                <span>ここがわからない</span>
-                              </button>
-                            </div>
-                          </div>
+                          わからない
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCommentKind('question')}
+                          className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
+                            commentKind === 'question'
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          質問
+                        </button>
+                      </div>
+                    </div>
 
-                          <p className="text-xs font-bold text-slate-900">
-                            {seg.topic}
-                            {seg.problemTag ? `（${seg.problemTag}）` : ''}
-                          </p>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handlePostNoteComment(
+                          activeSession.endPage,
+                          null,
+                          wsPage,
+                          currentTopicForPage,
+                          activeSession.summary
+                        );
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={commentText}
+                        onChange={(e) => setCommentText(e.target.value)}
+                        placeholder="どこでつまずいたか入力（前提フォロー＋AIヒント即表示）..."
+                        className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                      <button
+                        type="submit"
+                        disabled={submittingComment}
+                        className="p-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
 
-                          {seg.aiNote && (
-                            <p className="text-xs text-slate-700 leading-relaxed bg-white rounded-lg p-2 border border-slate-200">
-                              <MathText text={seg.aiNote} />
-                            </p>
-                          )}
-
-                          {seg.transcript && (
-                            <details className="text-[11px] text-slate-600">
-                              <summary className="cursor-pointer font-semibold text-slate-500 hover:text-slate-700">
-                                先生の解説ログを読む
-                              </summary>
-                              <p className="mt-1 p-2 bg-white rounded border border-slate-200 whitespace-pre-wrap leading-relaxed">
-                                {seg.transcript}
-                              </p>
-                            </details>
-                          )}
-
-                          {segComments.length > 0 && (
-                            <div className="space-y-1.5 pt-1">
-                              {segComments.map((c) => (
-                                <div
-                                  key={c.id}
-                                  className={`p-2 rounded-lg text-[11px] space-y-1 border ${
-                                    c.authorRole === 'teacher'
-                                      ? 'bg-blue-50 border-blue-200'
-                                      : 'bg-amber-50 border-amber-200'
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-bold text-slate-800">
-                                      {c.authorName}
-                                    </span>
-                                    {c.resolved && (
-                                      <span className="text-emerald-700 font-semibold">
-                                        解決済
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-slate-800">{c.text}</p>
-                                  {c.aiHint && (
-                                    <p className="text-indigo-800 bg-white/90 rounded p-1.5 leading-relaxed">
-                                      {c.aiHint}
-                                    </p>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {isCommenting && (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                void handlePostNoteComment(
-                                  seg.slidePage,
-                                  seg.textbookPage,
-                                  seg.worksheetPage,
-                                  seg.topic,
-                                  seg.transcript
-                                );
-                              }}
-                              className="space-y-2 pt-1.5 border-t border-slate-200"
+                    {comments.filter((c) => c.sessionId === activeSession.id)
+                      .length > 0 && (
+                      <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                        {comments
+                          .filter((c) => c.sessionId === activeSession.id)
+                          .map((c) => (
+                            <div
+                              key={c.id}
+                              className={`p-2 rounded-lg text-[11px] space-y-1 border ${
+                                c.authorRole === 'teacher'
+                                  ? 'bg-blue-50 border-blue-200'
+                                  : 'bg-amber-50 border-amber-200'
+                              }`}
                             >
-                              <div className="flex items-center gap-2 text-[11px]">
-                                <button
-                                  type="button"
-                                  onClick={() => setCommentKind('confused')}
-                                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                                    commentKind === 'confused'
-                                      ? 'bg-rose-600 text-white'
-                                      : 'bg-slate-200 text-slate-700'
-                                  }`}
-                                >
-                                  ここがわからない
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setCommentKind('question')}
-                                  className={`px-2 py-0.5 rounded font-semibold cursor-pointer ${
-                                    commentKind === 'question'
-                                      ? 'bg-blue-600 text-white'
-                                      : 'bg-slate-200 text-slate-700'
-                                  }`}
-                                >
-                                  質問する
-                                </button>
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-slate-800">
+                                  {c.authorName}
+                                </span>
+                                {c.resolved && (
+                                  <span className="text-emerald-700 font-semibold">
+                                    解決済
+                                  </span>
+                                )}
                               </div>
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  type="text"
-                                  value={commentText}
-                                  onChange={(e) =>
-                                    setCommentText(e.target.value)
-                                  }
-                                  placeholder="どこでつまずいたか入力（前提フォロー＋AIヒント表示）..."
-                                  className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
-                                />
-                                <button
-                                  type="submit"
-                                  disabled={submittingComment}
-                                  className="p-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-50 cursor-pointer"
-                                >
-                                  <Send className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </form>
-                          )}
-                        </div>
-                      );
-                    })}
+                              <p className="text-slate-800">{c.text}</p>
+                              {c.aiHint && (
+                                <p className="text-indigo-800 bg-white/90 rounded p-1.5 leading-relaxed">
+                                  {c.aiHint}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

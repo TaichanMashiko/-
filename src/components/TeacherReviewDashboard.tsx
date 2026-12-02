@@ -22,6 +22,7 @@ import {
 import { getDeckById } from '../services/materialsService';
 import type {
   LectureSession,
+  MessageData,
   NoteComment,
   StudentLearningLog,
 } from '../types';
@@ -33,6 +34,7 @@ interface TeacherReviewDashboardProps {
   teacherUid: string;
   teacherName: string;
   sessions: LectureSession[];
+  messages: MessageData[];
   comments: NoteComment[];
   studentLogs: StudentLearningLog[];
   initialSessionId?: string;
@@ -45,6 +47,7 @@ export function TeacherReviewDashboard({
   teacherUid,
   teacherName,
   sessions,
+  messages,
   comments,
   studentLogs,
   initialSessionId,
@@ -54,7 +57,6 @@ export function TeacherReviewDashboard({
   const [selectedSessionId, setSelectedSessionId] = useState<string>(
     () => initialSessionId || sessions[0]?.id || ''
   );
-  const [replyTargetKey, setReplyTargetKey] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [resummarizingId, setResummarizingId] = useState<string | null>(null);
@@ -67,7 +69,16 @@ export function TeacherReviewDashboard({
     setResummarizingId(session.id);
     setResummarizeMsg(null);
     try {
-      const generated = await generateLectureNotes(targetDeck, session.segments);
+      const sessionMessages = messages.filter(
+        (m) =>
+          m.createdAtMs >= session.startedAtMs &&
+          (!session.endedAtMs || m.createdAtMs <= session.endedAtMs + 60_000)
+      );
+      const generated = await generateLectureNotes(
+        targetDeck,
+        session.segments,
+        sessionMessages
+      );
       const updated: LectureSession = {
         ...session,
         summary: generated.summary,
@@ -78,7 +89,7 @@ export function TeacherReviewDashboard({
       };
       await persistLectureSession(roomId, updated);
       onSessionUpdated?.(updated);
-      setResummarizeMsg('AIで講義記録を整理・更新しました！');
+      setResummarizeMsg('AIで自習用講義資料を整理・更新しました！');
       window.setTimeout(() => setResummarizeMsg(null), 4000);
     } catch {
       setResummarizeMsg('AI整理中にエラーが発生しました。もう一度お試しください。');
@@ -111,12 +122,12 @@ export function TeacherReviewDashboard({
     [selectedSessionId, sessions]
   );
 
-  // Automatically generate 3VMath-style richNote for any ended session that doesn't have one yet
+  // Automatically upgrade any ended session that doesn't have the new self-study richNote yet
   useEffect(() => {
     if (
       !activeSession ||
       activeSession.status !== 'ended' ||
-      activeSession.richNote ||
+      (activeSession.richNote && activeSession.richNote.comprehensionOverview) ||
       autoUpgradedRef.current.has(activeSession.id)
     ) {
       return;
@@ -124,7 +135,7 @@ export function TeacherReviewDashboard({
     autoUpgradedRef.current.add(activeSession.id);
     void handleResummarizeSession(activeSession);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSession?.id, activeSession?.richNote]);
+  }, [activeSession?.id, activeSession?.richNote?.comprehensionOverview]);
 
   const deck = useMemo(
     () => getDeckById(activeSession?.deckId),
@@ -187,20 +198,16 @@ export function TeacherReviewDashboard({
     );
   }, [studentLogs]);
 
-  const handleSendReply = async (
-    slidePage: number,
-    textbookPage: number | null,
-    worksheetPage: number
-  ) => {
+  const handleSendReply = async () => {
     if (!activeSession || !replyText.trim()) return;
     const comment: NoteComment = {
       id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       roomId,
       sessionId: activeSession.id,
       deckId: activeSession.deckId,
-      slidePage,
-      textbookPage,
-      worksheetPage,
+      slidePage: activeSession.endPage,
+      textbookPage: null,
+      worksheetPage: 1,
       authorUid: teacherUid,
       authorName: `${teacherName}（先生）`,
       authorRole: 'teacher',
@@ -211,7 +218,6 @@ export function TeacherReviewDashboard({
     };
     await persistNoteComment(roomId, comment);
     setReplyText('');
-    setReplyTargetKey(null);
   };
 
   if (sessions.length === 0) {
@@ -475,155 +481,96 @@ export function TeacherReviewDashboard({
               )}
             </div>
 
-            {/* Per-Slide Segments Timeline + Comments */}
-            <div className="space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                スライド別 講義記録＆生徒コメント
-              </h3>
-              {activeSession.segments.map((seg) => {
-                const segComments = sessionComments.filter(
-                  (c) => c.slidePage === seg.slidePage
-                );
-                const key = `${activeSession.id}_${seg.slidePage}`;
-                return (
-                  <div
-                    key={seg.id}
-                    className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono-tabular font-bold">
-                          板書 p.{seg.slidePage}
-                        </span>
-                        {seg.textbookPage && (
-                          <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">
-                            教科書 p.{seg.textbookPage}
+            {/* Student Comments & Teacher Follow-up Box (Clean, no raw transcript dump) */}
+            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <MessageSquare className="w-4 h-4 text-blue-600" />
+                  <span>この講義記録への生徒コメント・補足回答</span>
+                </h3>
+                <span className="text-xs font-mono-tabular text-slate-500">
+                  {sessionComments.length}件
+                </span>
+              </div>
+
+              {sessionComments.length > 0 && (
+                <div className="space-y-2">
+                  {sessionComments.map((c) => (
+                    <div
+                      key={c.id}
+                      className={`p-3 rounded-lg text-xs border flex items-start justify-between gap-2 ${
+                        c.authorRole === 'teacher'
+                          ? 'bg-blue-50/70 border-blue-200'
+                          : 'bg-amber-50/70 border-amber-200'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900">
+                            {c.authorName}
                           </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">
-                          ワーク p.{seg.worksheetPage}
-                        </span>
-                        <span className="font-bold text-slate-900">
-                          {seg.topic}
-                          {seg.problemTag ? `（${seg.problemTag}）` : ''}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setReplyTargetKey(replyTargetKey === key ? null : key)
-                        }
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 cursor-pointer"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>先生コメントを追加</span>
-                      </button>
-                    </div>
-
-                    {seg.aiNote && (
-                      <p className="text-xs text-slate-800 bg-indigo-50/70 border border-indigo-100 rounded-lg p-2.5 leading-relaxed">
-                        <MathText text={seg.aiNote} />
-                      </p>
-                    )}
-
-                    {seg.transcript && (
-                      <details className="text-xs text-slate-600">
-                        <summary className="cursor-pointer font-semibold text-slate-400 hover:text-slate-600 text-[11px]">
-                          元の音声文字起こし・メモを見る
-                        </summary>
-                        <div className="mt-1.5 bg-slate-50 rounded-lg p-2.5 whitespace-pre-wrap leading-relaxed border border-slate-200">
-                          {seg.transcript}
+                          <span className="text-[10px] text-slate-500">
+                            {c.kind === 'confused'
+                              ? 'ここがわからない'
+                              : c.kind === 'reply'
+                                ? '先生からの補足'
+                                : '質問'}
+                          </span>
                         </div>
-                      </details>
-                    )}
-
-                    {segComments.length > 0 && (
-                      <div className="space-y-2 pt-2 border-t border-slate-100">
-                        {segComments.map((c) => (
-                          <div
-                            key={c.id}
-                            className={`p-2.5 rounded-lg text-xs border flex items-start justify-between gap-2 ${
-                              c.authorRole === 'teacher'
-                                ? 'bg-blue-50/70 border-blue-200'
-                                : 'bg-amber-50/70 border-amber-200'
-                            }`}
-                          >
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-slate-900">
-                                  {c.authorName}
-                                </span>
-                                <span className="text-[10px] text-slate-500">
-                                  {c.kind === 'confused'
-                                    ? 'ここがわからない'
-                                    : c.kind === 'reply'
-                                      ? '先生からの回答'
-                                      : '質問'}
-                                </span>
-                              </div>
-                              <p className="text-slate-800">{c.text}</p>
-                              {c.aiHint && (
-                                <p className="text-[11px] text-indigo-800 bg-white/80 rounded p-2">
-                                  {c.aiHint}
-                                </p>
-                              )}
-                            </div>
-                            {c.authorRole === 'student' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void toggleNoteCommentResolved(
-                                    roomId,
-                                    c.id,
-                                    !c.resolved
-                                  )
-                                }
-                                className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${
-                                  c.resolved
-                                    ? 'bg-emerald-100 text-emerald-700'
-                                    : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
-                                }`}
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                <span>{c.resolved ? '解決済' : '解決にする'}</span>
-                              </button>
-                            )}
-                          </div>
-                        ))}
+                        <p className="text-slate-800">{c.text}</p>
+                        {c.aiHint && (
+                          <p className="text-[11px] text-indigo-800 bg-white/80 rounded p-2">
+                            {c.aiHint}
+                          </p>
+                        )}
                       </div>
-                    )}
-
-                    {replyTargetKey === key && (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void handleSendReply(
-                            seg.slidePage,
-                            seg.textbookPage,
-                            seg.worksheetPage
-                          );
-                        }}
-                        className="flex items-center gap-2 pt-1"
-                      >
-                        <input
-                          type="text"
-                          value={replyText}
-                          onChange={(e) => setReplyText(e.target.value)}
-                          placeholder="このスライドへの補足説明・回答を入力..."
-                          className="flex-1 px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
+                      {c.authorRole === 'student' && (
                         <button
-                          type="submit"
-                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                          type="button"
+                          onClick={() =>
+                            void toggleNoteCommentResolved(
+                              roomId,
+                              c.id,
+                              !c.resolved
+                            )
+                          }
+                          className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                            c.resolved
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                          }`}
                         >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>送信</span>
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{c.resolved ? '解決済' : '解決にする'}</span>
                         </button>
-                      </form>
-                    )}
-                  </div>
-                );
-              })}
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSendReply();
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  placeholder="生徒への補足説明やコメントを追加..."
+                  className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>補足を追加</span>
+                </button>
+              </form>
             </div>
           </>
         )}

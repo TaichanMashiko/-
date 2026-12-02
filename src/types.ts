@@ -141,7 +141,11 @@ export interface RichNoteSection {
   title: string;
   importance: 1 | 2 | 3;
   kind: 'definition' | 'theorem' | 'concept';
+  highConfusion?: boolean;
+  textbookPage?: number | null;
+  worksheetPage?: number | null;
   content: string;
+  steps?: string[];
   formula?: string;
   caution?: string;
   tip?: string;
@@ -149,8 +153,26 @@ export interface RichNoteSection {
 
 export interface RichNoteExample {
   title: string;
+  textbookPage?: number | null;
+  worksheetPage?: number | null;
   problem: string;
-  solution: string;
+  approach: string;
+  solutionSteps: string[];
+  finalAnswer: string;
+  commonMistake?: string;
+}
+
+export interface RichNoteQA {
+  studentQuestion: string;
+  answer: string;
+  slidePage?: number;
+}
+
+export interface RichNoteSelfCheck {
+  question: string;
+  choices: string[];
+  answer: string;
+  explanation: string;
 }
 
 export interface RichNoteFormulaGuide {
@@ -161,10 +183,14 @@ export interface RichNoteFormulaGuide {
 
 export interface RichLectureNote {
   learningGoal: string;
+  comprehensionOverview: string;
   sections: RichNoteSection[];
+  classQA: RichNoteQA[];
   examples: RichNoteExample[];
   formulaGuide: RichNoteFormulaGuide[];
+  selfChecks: RichNoteSelfCheck[];
   summaryPoints: string[];
+  nextStudyAction: string;
 }
 
 export interface LectureSession {

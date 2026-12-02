@@ -744,6 +744,7 @@ export function TeacherView({ user, roomId, onLeave }: TeacherViewProps) {
             teacherUid={user.uid}
             teacherName={user.displayName || user.email || '担当教員'}
             sessions={sessions}
+            messages={messages}
             comments={noteComments}
             studentLogs={studentLogs}
             initialSessionId={reviewSessionId}

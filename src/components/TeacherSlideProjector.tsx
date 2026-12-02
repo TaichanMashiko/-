@@ -410,7 +410,11 @@ export function TeacherSlideProjector({
         ? `p.${Math.min(...wsPages)}〜p.${Math.max(...wsPages)}`
         : 'p.1';
 
-    const generated = await generateLectureNotes(activeDeck, enrichedSegments);
+    const generated = await generateLectureNotes(
+      activeDeck,
+      enrichedSegments,
+      sessionMessages
+    );
 
     const finalized: LectureSession = {
       ...activeSession,
