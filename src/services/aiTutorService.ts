@@ -14,6 +14,123 @@ import { getRecommendedTestsForTopic } from './materialsService';
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
+/**
+ * Safely parse JSON returned by Gemini, even when LaTeX commands like \sin, \theta, \frac, \pi
+ * are single-escaped inside JSON strings (which would otherwise throw "Bad escaped character in JSON"
+ * or corrupt \theta / \frac into control chars).
+ */
+function sanitizeJsonWithLatex(input: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+
+    // Inside JSON string literal
+    if (ch === '"') {
+      inString = false;
+      out += ch;
+      continue;
+    }
+    if (ch === '\n') {
+      out += '\\n';
+      continue;
+    }
+    if (ch === '\r') {
+      out += '\\r';
+      continue;
+    }
+    if (ch === '\t') {
+      out += '\\t';
+      continue;
+    }
+    if (ch === '\\') {
+      const next = input[i + 1];
+      if (next === undefined) {
+        out += '\\\\';
+        continue;
+      }
+      // Already escaped backslash, quote, slash, or valid \uXXXX
+      if (next === '\\' || next === '"' || next === '/') {
+        out += '\\' + next;
+        i++;
+        continue;
+      }
+      if (
+        next === 'u' &&
+        /^[0-9a-fA-F]{4}$/.test(input.slice(i + 2, i + 6))
+      ) {
+        out += input.slice(i, i + 6);
+        i += 5;
+        continue;
+      }
+      // Ambiguous JSON escapes (\t, \f, \b, \r, \n) that are actually LaTeX commands
+      // e.g., \theta, \tan, \times, \text, \frac, \beta, \right, \neq
+      const afterNext = input[i + 2] ?? '';
+      if (
+        (next === 't' || next === 'f' || next === 'b' || next === 'r') &&
+        /[a-zA-Z]/.test(afterNext)
+      ) {
+        out += '\\\\' + next;
+        i++;
+        continue;
+      }
+      if (
+        next === 'n' &&
+        /^(eq|e\b|abla|u\b|ot|i\b|mid|less|gtr|leq|geq|subseteq|subset|parallel|sim|cong)/.test(
+          input.slice(i + 2, i + 12)
+        )
+      ) {
+        out += '\\\\n';
+        i++;
+        continue;
+      }
+      // Legitimate JSON escape (\n, \t, \r, \b, \f)
+      if (
+        next === 'n' ||
+        next === 't' ||
+        next === 'r' ||
+        next === 'b' ||
+        next === 'f'
+      ) {
+        out += '\\' + next;
+        i++;
+        continue;
+      }
+      // Any other \X (e.g. \sin, \cos, \pi, \sqrt, \le, \ge, \cdot, \alpha, \{, \}) -> double-escape!
+      out += '\\\\' + next;
+      i++;
+      continue;
+    }
+
+    out += ch;
+  }
+  return out;
+}
+
+function safeParseAiJson<T>(raw: string, isArray = false): T | null {
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const match = cleaned.match(isArray ? /\[[\s\S]*\]/ : /\{[\s\S]*\}/);
+  if (!match) return null;
+  const candidate = match[0];
+
+  // Always sanitize LaTeX backslashes FIRST so \theta / \frac don't silently become TAB/FF
+  const sanitized = sanitizeJsonWithLatex(candidate);
+  try {
+    return JSON.parse(sanitized) as T;
+  } catch {
+    // Fallback: try raw candidate in case sanitizer over-escaped something
+    return JSON.parse(candidate) as T;
+  }
+}
+
 async function callServerGemini(
   prompt: string,
   jsonMode = false,
@@ -91,16 +208,18 @@ export async function generateLectureNotes(
   // Deduplicate/group segments by logical slide so AI gets rich slide snippets + transcripts
   const slideContextList = segments.map((seg) => {
     const slideInfo = deck.slides[Math.max(0, seg.slidePage - 1)];
+    const resolvedWsPage = slideInfo?.worksheetPage || seg.worksheetPage || 1;
+    const resolvedTbPage = slideInfo?.textbookPage ?? seg.textbookPage;
     const pageMsgs = sessionMessages
       .filter((m) => m.slidePage === seg.slidePage)
       .map((m) => m.text);
     return {
       slidePage: seg.slidePage,
       sourceSlide: slideInfo?.sourceSlide ?? seg.slidePage,
-      textbookPage: seg.textbookPage,
-      worksheetPage: seg.worksheetPage,
-      topic: seg.topic,
-      problemTag: seg.problemTag,
+      textbookPage: resolvedTbPage,
+      worksheetPage: resolvedWsPage,
+      topic: slideInfo?.topic || seg.topic,
+      problemTag: slideInfo?.problemTag || seg.problemTag,
       slideContentSnippet: slideInfo?.snippet ?? '',
       teacherTranscript: seg.transcript.slice(0, 1400),
       studentConfusionCount: seg.confusionCount,
@@ -134,9 +253,11 @@ export async function generateLectureNotes(
 生徒が「授業を忘れてしまっても、この資料だけを読めば授業を思い出し、自力でワークシートやテストの問題を解ける」レベルの、圧倒的にわかりやすい自習用講義資料を JSON で作成してください。
 ${knowhowBlock}
 【絶対厳守ルール】
-1. 音声認識の生の文字起こしには「じゃあ行きます」「チーター（θの誤変換）」「コサインAが3/2（計算途中の言い間違い等）」のような話し言葉や誤変換が含まれます。**生の文字起こしを絶対にそのまま転記せず**、数学的に正しく精査・清書した教科書・参考書レベルの美しい日本語に書き直してください。
-2. スライド本文・教科書ページ・ワークシートページ・生徒のつまずき回数・生徒の質問を統合し、つまずきや質問が多かった箇所は \`highConfusion: true\` にして、途中式を1行も省略しない超ていねいな \`steps\` と前提知識 \`tip\` を書いてください。
-3. 必ず数式は LaTeX 記法（インラインは $...$、独立数式は $$...$$）で囲んでください（例: $\\sin^2\\theta + \\cos^2\\theta = 1$）。JSON内のバックスラッシュは二重エスケープ（\\\\frac, \\\\sin, \\\\theta 等）してください。
+1. **授業への忠実性（最重要）**: 必ず「スライド進行（slideContentSnippet・topic・problemTag）」と「先生の解説（teacherTranscript）」で実際に扱った内容・問題・公式だけを中心に講義資料を作成してください。授業で扱っていない別トピックを勝手に創作しないでください。
+2. 音声認識の生の文字起こしには「じゃあ行きます」「チーター（θの誤変換）」「コサインAが3/2（計算途中の言い間違い等）」のような話し言葉や誤変換が含まれます。**生の文字起こしを絶対にそのまま転記せず**、数学的に正しく精査・清書した教科書・参考書レベルの美しい日本語に書き直してください。
+3. スライド本文・教科書ページ・ワークシートページ・生徒のつまずき回数・生徒の質問を統合し、つまずきや質問が多かった箇所は \`highConfusion: true\` にして、途中式を1行も省略しない超ていねいな \`steps\` と前提知識 \`tip\` を書いてください。
+4. 必ず数式は LaTeX 記法（インラインは $...$、独立数式は $$...$$）で囲んでください（例: $\\sin^2\\theta + \\cos^2\\theta = 1$）。JSON内のバックスラッシュは二重エスケープ（\\\\frac, \\\\sin, \\\\theta 等）してください。
+5. \`tags\` には分野名やキーワードのみを入れ、「ワーク p.〜」のようなページ番号タグは含めないでください（ワークページ番号はシステム側で自動付与します）。
 
 【授業メタ情報】
 - 科目・単元: ${subject} ${deck.title}
@@ -219,14 +340,13 @@ ${JSON.stringify(allLiveQuestions, null, 2)}
 }`;
 
       const raw = await callServerGemini(prompt, true);
-      const jsonMatch = raw.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]) as {
-          summary?: string;
-          keyPoints?: string[];
-          richNote?: Record<string, unknown>;
-          segmentNotes?: { slidePage: number; aiNote: string }[];
-        };
+      const parsed = safeParseAiJson<{
+        summary?: string;
+        keyPoints?: string[];
+        richNote?: Record<string, unknown>;
+        segmentNotes?: { slidePage: number; aiNote: string }[];
+      }>(raw);
+      if (parsed) {
         const noteByPage = new Map<number, string>();
         for (const item of parsed.segmentNotes ?? []) {
           noteByPage.set(Number(item.slidePage), item.aiNote);
@@ -1109,17 +1229,17 @@ ${weakSummary || `第${chapter}章の基本復習`}
   }
 ]`;
     const raw = await callServerGemini(prompt, true);
-    const arrMatch = raw.match(/\[[\s\S]*\]/);
-    if (arrMatch) {
-      const parsed = JSON.parse(arrMatch[0]) as Array<{
+    const parsed = safeParseAiJson<
+      Array<{
         topic: string;
         question: string;
         choices: string[];
         answer: string;
         hints: string[];
         explanation: string;
-      }>;
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      }>
+    >(raw, true);
+    if (Array.isArray(parsed) && parsed.length > 0) {
         return parsed.slice(0, 3).map((p, i) => ({
           id: `ai_prob_${Date.now()}_${i}`,
           chapter,
@@ -1135,7 +1255,6 @@ ${weakSummary || `第${chapter}章の基本復習`}
           explanation: p.explanation ?? '',
           source: 'ai' as const,
         }));
-      }
     }
   } catch {
     // Fall back to procedural generator
@@ -1276,15 +1395,14 @@ ${dialogueText}
 }`;
 
   const raw = await callServerGemini(prompt, true);
-  const jsonMatch = raw.match(/\{[\s\S]*\}/);
   let improvedItem: Record<string, unknown> | null = null;
   let khRaw: Record<string, unknown> = {};
 
-  if (jsonMatch) {
-    const parsed = JSON.parse(jsonMatch[0]) as {
-      improvedItem?: Record<string, unknown>;
-      knowhow?: Record<string, unknown>;
-    };
+  const parsed = safeParseAiJson<{
+    improvedItem?: Record<string, unknown>;
+    knowhow?: Record<string, unknown>;
+  }>(raw);
+  if (parsed) {
     if (parsed.improvedItem && typeof parsed.improvedItem === 'object') {
       improvedItem = parsed.improvedItem;
     }

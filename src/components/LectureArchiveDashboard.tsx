@@ -138,7 +138,11 @@ export function LectureArchiveDashboard({
     if (s.chapterName) tags.add(s.chapterName);
     if (wsRange) tags.add(`ワーク ${wsRange}`);
     for (const t of s.richNote?.tags ?? []) {
-      if (t && t.length <= 18) tags.add(t);
+      const trimmed = String(t || '').trim();
+      if (!trimmed || trimmed.length > 18) continue;
+      // Exclude stale worksheet page tags so only dynamically resolved wsRange is shown
+      if (/^ワーク/.test(trimmed)) continue;
+      tags.add(trimmed);
     }
     return Array.from(tags);
   };
@@ -198,6 +202,13 @@ export function LectureArchiveDashboard({
         sessionMsgs,
         roomId
       );
+      if (!generated.richNote.generatedByAi) {
+        // Do NOT overwrite an existing note with generic fallback on AI failure
+        setStatusMsg(
+          `⚠️ AI接続エラー: ${generated.richNote.aiError || 'API設定を確認してください'}`
+        );
+        return;
+      }
       const updated: LectureSession = {
         ...session,
         worksheetPageRange: resolveWorksheetRange(session) || session.worksheetPageRange,
@@ -210,11 +221,7 @@ export function LectureArchiveDashboard({
       await persistLectureSession(roomId, updated);
       setUpgradedMap((prev) => ({ ...prev, [updated.id]: updated }));
       onSessionUpdated?.(updated);
-      setStatusMsg(
-        generated.richNote.generatedByAi
-          ? '✨ Gemini AI で講義資料を精査・清書しました！'
-          : `⚠️ AI接続エラー: ${generated.richNote.aiError || 'API設定を確認してください'}`
-      );
+      setStatusMsg('✨ Gemini AI で講義資料を精査・清書しました！');
     } finally {
       setResummarizingId(null);
     }
