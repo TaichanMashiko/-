@@ -26,7 +26,7 @@ import {
   persistStudentLog,
   toggleNoteCommentResolved,
 } from '../services/lectureStore';
-import { getDeckById } from '../services/materialsService';
+import { getDeckById, getSlideMeta } from '../services/materialsService';
 import type {
   LectureSession,
   MessageData,
@@ -96,14 +96,38 @@ export function LectureArchiveDashboard({
     [openSessionId, resolvedSessions]
   );
 
+  // Compute accurate worksheet page range dynamically from precomputed manifest
+  const resolveWorksheetRange = (s: LectureSession): string => {
+    const deck = getDeckById(s.deckId);
+    if (!deck) return s.worksheetPageRange || '';
+    const pages: number[] = [];
+    const start = Math.max(1, s.startPage || 1);
+    const end = Math.max(start, s.endPage || start);
+    for (let p = start; p <= end; p++) {
+      const m = getSlideMeta(deck, p);
+      if (m?.worksheetPage) pages.push(m.worksheetPage);
+    }
+    if (pages.length === 0) {
+      for (const seg of s.segments ?? []) {
+        const m = getSlideMeta(deck, seg.slidePage);
+        if (m?.worksheetPage) pages.push(m.worksheetPage);
+      }
+    }
+    if (pages.length === 0) return s.worksheetPageRange || '';
+    const min = Math.min(...pages);
+    const max = Math.max(...pages);
+    return min === max ? `p.${min}` : `p.${min}〜p.${max}`;
+  };
+
   // Extract tags for each session: Subject, Chapter/Field, Worksheet range, AI tags
   const getSessionTags = (s: LectureSession): string[] => {
     const deck = getDeckById(s.deckId);
     const subject = deck?.subject || (s.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ');
+    const wsRange = resolveWorksheetRange(s);
     const tags = new Set<string>();
     tags.add(subject);
     if (s.chapterName) tags.add(s.chapterName);
-    if (s.worksheetPageRange) tags.add(`ワーク ${s.worksheetPageRange}`);
+    if (wsRange) tags.add(`ワーク ${wsRange}`);
     for (const t of s.richNote?.tags ?? []) {
       if (t && t.length <= 18) tags.add(t);
     }
@@ -166,6 +190,7 @@ export function LectureArchiveDashboard({
       );
       const updated: LectureSession = {
         ...session,
+        worksheetPageRange: resolveWorksheetRange(session) || session.worksheetPageRange,
         summary: generated.summary,
         keyPoints: generated.keyPoints,
         richNote: generated.richNote,
@@ -663,10 +688,10 @@ export function LectureArchiveDashboard({
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
                   <div className="flex items-center gap-2 text-slate-500">
-                    {s.worksheetPageRange && (
+                    {resolveWorksheetRange(s) && (
                       <span className="inline-flex items-center gap-0.5 text-emerald-700 font-semibold">
                         <FileText className="w-3 h-3" />
-                        {s.worksheetPageRange}
+                        {resolveWorksheetRange(s)}
                       </span>
                     )}
                     {totalConfused > 0 && (

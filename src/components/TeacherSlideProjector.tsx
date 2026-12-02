@@ -803,29 +803,29 @@ export function TeacherSlideProjector({
               )}
             </span>
             {currentSlideMeta?.textbookPage && (
-              <a
-                href={activeDeck?.textbookPdfUrl || '#'}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold hover:bg-blue-100 transition-colors"
-              >
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 border border-blue-200 font-semibold">
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>教科書 p.{currentSlideMeta.textbookPage}</span>
-              </a>
+              </span>
             )}
             {activeDeck?.worksheetQuestionPdfUrl && (
-              <a
-                href={activeDeck.worksheetQuestionPdfUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold hover:bg-emerald-100 transition-colors"
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomPdfUrl(null);
+                  setCustomPdfTitle(null);
+                  setProjectorMode('worksheet');
+                  setShowMaterialAnswer(false);
+                  setCurrentPage(currentSlideMeta?.worksheetPage ?? 1);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold hover:bg-emerald-100 transition-colors cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>
                   ワークシート p.{currentSlideMeta?.worksheetPage ?? 1} /{' '}
                   {activeDeck.worksheetPageCount}
                 </span>
-              </a>
+              </button>
             )}
             {currentSlideMeta?.topic && (
               <span className="text-slate-600 font-medium">

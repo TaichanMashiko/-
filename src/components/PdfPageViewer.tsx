@@ -157,7 +157,8 @@ export function PdfPageViewer({
       } ${className}`}
     >
       <div
-        className={`relative flex items-center justify-center ${
+        onContextMenu={(e) => e.preventDefault()}
+        className={`relative flex items-center justify-center select-none ${
           fitToContainer
             ? 'flex-1 min-h-0 w-full h-full overflow-hidden'
             : `rounded-xl border overflow-auto ${maxHeightClass}`
