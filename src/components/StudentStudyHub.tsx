@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   BookOpen,
@@ -11,7 +11,9 @@ import {
   FileText,
   HelpCircle,
   Lightbulb,
+  Maximize2,
   MessageSquarePlus,
+  Minimize2,
   RefreshCw,
   Send,
   Sparkles,
@@ -107,6 +109,45 @@ export function StudentStudyHub({
   // Selected 10-min test / evaluation test state
   const [selectedTestId, setSelectedTestId] = useState<string>('');
   const [showTestAnswer, setShowTestAnswer] = useState<boolean>(false);
+  const [isPdfFullscreen, setIsPdfFullscreen] = useState<boolean>(false);
+  const pdfViewportRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setIsPdfFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (!isPdfFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        e.preventDefault();
+        setWsPage((p) => Math.min(pdfPageCount, p + 1));
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        setWsPage((p) => Math.max(1, p - 1));
+      } else if (e.key === 'Escape') {
+        setIsPdfFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isPdfFullscreen, pdfPageCount]);
+
+  const togglePdfFullscreen = () => {
+    if (!isPdfFullscreen) {
+      setIsPdfFullscreen(true);
+      void pdfViewportRef.current?.requestFullscreen?.().catch(() => {});
+    } else {
+      setIsPdfFullscreen(false);
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    }
+  };
 
   // Prerequisite follow-up toggle
   const [showPrereqDrawer, setShowPrereqDrawer] = useState<boolean>(false);
@@ -569,6 +610,15 @@ export function StudentStudyHub({
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
+                <button
+                  type="button"
+                  onClick={togglePdfFullscreen}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer ml-1"
+                  title="全画面表示"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">全画面</span>
+                </button>
               </div>
             </div>
 
@@ -642,12 +692,88 @@ export function StudentStudyHub({
               />
             )}
 
-            <PdfPageViewer
-              url={currentPdfUrl}
-              page={wsPage}
-              onPageCountLoaded={setPdfPageCount}
-              maxHeightClass="max-h-[68vh]"
-            />
+            <div
+              ref={pdfViewportRef}
+              className={
+                isPdfFullscreen
+                  ? 'fixed inset-0 z-50 h-screen w-screen overflow-hidden bg-black flex flex-col'
+                  : 'relative'
+              }
+            >
+              <PdfPageViewer
+                url={currentPdfUrl}
+                page={wsPage}
+                onPageCountLoaded={setPdfPageCount}
+                fitToContainer={isPdfFullscreen}
+                darkBackdrop={isPdfFullscreen}
+                maxHeightClass="max-h-[68vh]"
+              />
+
+              {isPdfFullscreen && (
+                <div className="fixed bottom-0 inset-x-0 z-50 pt-8 pb-2.5 px-4 flex items-end justify-center opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
+                  <div className="w-full max-w-4xl flex flex-wrap items-center justify-between gap-3 px-4 py-2 rounded-xl bg-slate-900/95 backdrop-blur-md border border-slate-700/80 text-slate-100 shadow-2xl text-xs">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={wsPage <= 1}
+                        onClick={() => setWsPage((p) => Math.max(1, p - 1))}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-white disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>前へ</span>
+                      </button>
+                      <span className="font-mono-tabular font-bold px-2">
+                        p.{wsPage} / {pdfPageCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={wsPage >= pdfPageCount}
+                        onClick={() =>
+                          setWsPage((p) => Math.min(pdfPageCount, p + 1))
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40 cursor-pointer"
+                      >
+                        <span>次へ</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {(pdfMode === 'question' || pdfMode === 'answer') && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPdfMode(
+                              pdfMode === 'question' ? 'answer' : 'question'
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                        >
+                          {pdfMode === 'question' ? 'ワーク解答を見る' : '問題に戻る'}
+                        </button>
+                      )}
+                      {(pdfMode === 'test10min' || pdfMode === 'evaltest') && (
+                        <button
+                          type="button"
+                          onClick={() => setShowTestAnswer((v) => !v)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                        >
+                          {showTestAnswer ? '問題に戻る' : '解答を見る'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={togglePdfFullscreen}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold cursor-pointer"
+                      >
+                        <Minimize2 className="w-3.5 h-3.5" />
+                        <span>全画面を閉じる</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Right: Linked Lecture Notes & "ここがわからない" Comments */}

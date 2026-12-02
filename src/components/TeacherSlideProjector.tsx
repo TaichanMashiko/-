@@ -28,6 +28,7 @@ import {
   getAvailableSubjects,
   getDeckById,
   getSlideMeta,
+  getTestsForChapter,
   type MathSubject,
 } from '../services/materialsService';
 import type {
@@ -98,6 +99,11 @@ export function TeacherSlideProjector({
   const [customPdfUrl, setCustomPdfUrl] = useState<string | null>(null);
   const [customPdfTitle, setCustomPdfTitle] = useState<string | null>(null);
   const [customPageCount, setCustomPageCount] = useState<number>(1);
+  const [projectorMode, setProjectorMode] = useState<
+    'slides' | 'worksheet' | 'test10min' | 'evaltest'
+  >('slides');
+  const [showMaterialAnswer, setShowMaterialAnswer] = useState(false);
+  const [selectedTestId, setSelectedTestId] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Lecture recording state
@@ -120,9 +126,29 @@ export function TeacherSlideProjector({
     [allDecks, selectedDeckId]
   );
 
-  const totalPages = customPdfUrl
-    ? customPageCount
-    : activeDeck?.pageCount ?? 1;
+  const chapterTests = useMemo(
+    () => getTestsForChapter(selectedChapter, selectedSubject),
+    [selectedChapter, selectedSubject]
+  );
+
+  const activeTestList =
+    projectorMode === 'test10min'
+      ? chapterTests.tests10min
+      : projectorMode === 'evaltest'
+        ? chapterTests.evalTests
+        : [];
+
+  const activeTestItem = useMemo(() => {
+    if (activeTestList.length === 0) return null;
+    return (
+      activeTestList.find((t) => t.id === selectedTestId) ?? activeTestList[0]
+    );
+  }, [activeTestList, selectedTestId]);
+
+  const totalPages =
+    customPdfUrl || projectorMode !== 'slides'
+      ? customPageCount
+      : activeDeck?.pageCount ?? 1;
 
   const currentSlideMeta = useMemo(
     () => (customPdfUrl ? null : getSlideMeta(activeDeck, currentPage)),
@@ -481,9 +507,9 @@ export function TeacherSlideProjector({
 
   const handleCustomPageCountLoaded = useCallback(
     (n: number) => {
-      if (customPdfUrl) setCustomPageCount(n);
+      if (customPdfUrl || projectorMode !== 'slides') setCustomPageCount(n);
     },
-    [customPdfUrl]
+    [customPdfUrl, projectorMode]
   );
 
   const toggleFullscreen = () => {
@@ -498,7 +524,31 @@ export function TeacherSlideProjector({
     }
   };
 
-  const pdfUrlToDisplay = customPdfUrl ?? activeDeck?.slidePdfUrl ?? null;
+  const pdfUrlToDisplay = useMemo(() => {
+    if (customPdfUrl) return customPdfUrl;
+    if (projectorMode === 'worksheet') {
+      return showMaterialAnswer
+        ? activeDeck?.worksheetAnswerPdfUrl ||
+            activeDeck?.worksheetQuestionPdfUrl ||
+            null
+        : activeDeck?.worksheetQuestionPdfUrl || null;
+    }
+    if (
+      (projectorMode === 'test10min' || projectorMode === 'evaltest') &&
+      activeTestItem
+    ) {
+      return showMaterialAnswer
+        ? activeTestItem.answerUrl || activeTestItem.questionUrl
+        : activeTestItem.questionUrl;
+    }
+    return activeDeck?.slidePdfUrl ?? null;
+  }, [
+    activeDeck,
+    activeTestItem,
+    customPdfUrl,
+    projectorMode,
+    showMaterialAnswer,
+  ]);
 
   return (
     <div className="space-y-4">
@@ -663,6 +713,73 @@ export function TeacherSlideProjector({
                     ? '講義記録を作成中...'
                     : `授業を終了して記録を作成 (${formatDuration(elapsedSec)})`}
                 </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Material Mode Switcher (Slides / Worksheet / 10-min Test / Eval Test) for Projector */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+              {(
+                [
+                  { k: 'slides', label: 'デジタル板書' },
+                  { k: 'worksheet', label: 'ワークシート' },
+                  { k: 'test10min', label: '10分間テスト' },
+                  { k: 'evaltest', label: '評価問題' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.k}
+                  type="button"
+                  onClick={() => {
+                    setCustomPdfUrl(null);
+                    setCustomPdfTitle(null);
+                    setProjectorMode(m.k);
+                    setShowMaterialAnswer(false);
+                    setCurrentPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                    projectorMode === m.k
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {(projectorMode === 'test10min' || projectorMode === 'evaltest') &&
+              activeTestList.length > 0 && (
+                <select
+                  value={activeTestItem?.id ?? ''}
+                  onChange={(e) => {
+                    setSelectedTestId(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-900"
+                >
+                  {activeTestList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+            {projectorMode !== 'slides' && (
+              <button
+                type="button"
+                onClick={() => setShowMaterialAnswer((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                  showMaterialAnswer
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                }`}
+              >
+                {showMaterialAnswer ? '問題に戻る' : '解答を表示'}
               </button>
             )}
           </div>
