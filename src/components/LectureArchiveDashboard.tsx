@@ -80,12 +80,20 @@ export function LectureArchiveDashboard({
     'confused'
   );
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [upgradedMap, setUpgradedMap] = useState<
+    Record<string, LectureSession>
+  >({});
 
   const autoUpgradedRef = useRef<Set<string>>(new Set());
 
+  const resolvedSessions = useMemo(
+    () => sessions.map((s) => upgradedMap[s.id] ?? s),
+    [sessions, upgradedMap]
+  );
+
   const openSession = useMemo(
-    () => sessions.find((s) => s.id === openSessionId) ?? null,
-    [openSessionId, sessions]
+    () => resolvedSessions.find((s) => s.id === openSessionId) ?? null,
+    [openSessionId, resolvedSessions]
   );
 
   // Extract tags for each session: Subject, Chapter/Field, Worksheet range, AI tags
@@ -165,6 +173,7 @@ export function LectureArchiveDashboard({
         updatedAtMs: Date.now(),
       };
       await persistLectureSession(roomId, updated);
+      setUpgradedMap((prev) => ({ ...prev, [updated.id]: updated }));
       onSessionUpdated?.(updated);
       setStatusMsg(
         generated.richNote.generatedByAi

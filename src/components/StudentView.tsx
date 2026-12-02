@@ -986,6 +986,11 @@ export function StudentView({
             userEmail={user.email ?? ''}
             sessions={sessions}
             comments={comments}
+            onSessionUpdated={(updated) =>
+              setSessions((prev) =>
+                prev.map((s) => (s.id === updated.id ? updated : s))
+              )
+            }
             onPracticeTopic={() => setActiveTab('practice')}
           />
         ) : (
