@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { User } from 'firebase/auth';
 import {
@@ -33,11 +33,14 @@ import {
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { useDocumentPiP } from '../hooks/useDocumentPiP';
+import { generateLectureNotes } from '../services/aiTutorService';
 import {
+  persistLectureSession,
   subscribeLectureSessions,
   subscribeNoteComments,
   subscribeStudentLogs,
 } from '../services/lectureStore';
+import { getDeckById } from '../services/materialsService';
 import type {
   LectureSession,
   MessageData,
@@ -85,6 +88,47 @@ export function TeacherView({ user, roomId, onLeave }: TeacherViewProps) {
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedRoomId, setCopiedRoomId] = useState(false);
+  const autoUpgradedSessionsRef = useRef<Set<string>>(new Set());
+
+  // Automatically AI-refine any past ended session that was saved before AI formatting, without opening any tab
+  useEffect(() => {
+    if (!roomReady || ownershipError) return;
+    const pending = sessions.filter(
+      (s) =>
+        s.status === 'ended' &&
+        s.richNote?.generatedByAi !== true &&
+        !autoUpgradedSessionsRef.current.has(s.id)
+    );
+    if (pending.length === 0) return;
+
+    for (const target of pending) {
+      autoUpgradedSessionsRef.current.add(target.id);
+      const deck = getDeckById(target.deckId);
+      if (!deck) continue;
+      const sessionMsgs = messages.filter(
+        (m) =>
+          m.createdAtMs >= target.startedAtMs &&
+          (!target.endedAtMs || m.createdAtMs <= target.endedAtMs + 60_000)
+      );
+      void generateLectureNotes(deck, target.segments, sessionMsgs).then(
+        async (generated) => {
+          if (!generated.richNote.generatedByAi) return;
+          const updated: LectureSession = {
+            ...target,
+            summary: generated.summary,
+            keyPoints: generated.keyPoints,
+            richNote: generated.richNote,
+            segments: generated.segments,
+            updatedAtMs: Date.now(),
+          };
+          await persistLectureSession(roomId, updated);
+          setSessions((prev) =>
+            prev.map((s) => (s.id === updated.id ? updated : s))
+          );
+        }
+      );
+    }
+  }, [messages, ownershipError, roomId, roomReady, sessions]);
 
   const [pipSize, setPipSize] = useState<'compact' | 'wide'>('compact');
 
