@@ -1158,26 +1158,7 @@ export function RichLectureNoteView({
           </div>
         </div>
 
-        {/* Select Mode Instruction Banner */}
-        {selectMode && (
-          <div className="bg-amber-100 border border-amber-400 text-amber-950 rounded-xl px-3.5 py-2 text-xs font-bold flex items-center justify-between gap-2">
-            <span>
-              ✏️ スライド上の「わからない部分」をドラッグして四角く囲んでください（囲み終えると質問画面が開きます）
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectMode(false);
-                setDragBox(null);
-              }}
-              className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 cursor-pointer shrink-0"
-            >
-              キャンセル
-            </button>
-          </div>
-        )}
-
-        {/* Main Stage (never shrinks when AI drawer opens, so highlight box stays pixel-locked!) */}
+        {/* Main Stage (never changes width or height when selecting or opening AI drawer!) */}
         <div
           className={`relative flex flex-col gap-3 ${
             isFullscreen ? 'flex-1 min-h-0' : ''
@@ -1194,6 +1175,24 @@ export function RichLectureNoteView({
                   : 'min-h-[460px] sm:min-h-[520px] border-slate-200 bg-white'
             }`}
           >
+            {/* Floating Select Mode Instruction Banner (never shifts slide height!) */}
+            {selectMode && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 max-w-[92%] bg-amber-100/95 backdrop-blur-xs border border-amber-400 text-amber-950 rounded-xl px-3.5 py-2 text-xs font-bold shadow-md flex items-center gap-2">
+                <span>
+                  ✏️ わからない部分をドラッグして四角く囲んでください
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode(false);
+                    setDragBox(null);
+                  }}
+                  className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 cursor-pointer shrink-0"
+                >
+                  キャンセル
+                </button>
+              </div>
+            )}
             {/* MAIN VIEW */}
             {!swapped ? (
               <div
