@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -59,6 +59,7 @@ export function TeacherReviewDashboard({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [resummarizingId, setResummarizingId] = useState<string | null>(null);
   const [resummarizeMsg, setResummarizeMsg] = useState<string | null>(null);
+  const autoUpgradedRef = useRef<Set<string>>(new Set());
 
   const handleResummarizeSession = async (session: LectureSession) => {
     const targetDeck = getDeckById(session.deckId);
@@ -109,6 +110,21 @@ export function TeacherReviewDashboard({
       sessions.find((s) => s.id === selectedSessionId) ?? sessions[0] ?? null,
     [selectedSessionId, sessions]
   );
+
+  // Automatically generate 3VMath-style richNote for any ended session that doesn't have one yet
+  useEffect(() => {
+    if (
+      !activeSession ||
+      activeSession.status !== 'ended' ||
+      activeSession.richNote ||
+      autoUpgradedRef.current.has(activeSession.id)
+    ) {
+      return;
+    }
+    autoUpgradedRef.current.add(activeSession.id);
+    void handleResummarizeSession(activeSession);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSession?.id, activeSession?.richNote]);
 
   const deck = useMemo(
     () => getDeckById(activeSession?.deckId),
