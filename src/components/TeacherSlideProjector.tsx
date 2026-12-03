@@ -29,6 +29,7 @@ import {
   getDeckById,
   getSlideMeta,
   getTestsForChapter,
+  resolveMathSubject,
   type MathSubject,
 } from '../services/materialsService';
 import type {
@@ -85,7 +86,7 @@ export function TeacherSlideProjector({
     [allDecks, room?.activeDeckId, room?.lastEndedDeckId]
   );
   const [selectedSubject, setSelectedSubject] = useState<MathSubject>(
-    () => (initialDeck?.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ')
+    () => resolveMathSubject(initialDeck?.subject, initialDeck?.id)
   );
   const [selectedChapter, setSelectedChapter] = useState<number>(
     () => initialDeck?.chapter ?? 1
@@ -470,7 +471,7 @@ export function TeacherSlideProjector({
     if (deck) {
       setCustomPdfUrl(null);
       setCustomPdfTitle(null);
-      setSelectedSubject(deck.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ');
+      setSelectedSubject(resolveMathSubject(deck.subject, deck.id));
       setSelectedChapter(deck.chapter);
       setSelectedDeckId(deck.id);
       const nextStart = Math.min(

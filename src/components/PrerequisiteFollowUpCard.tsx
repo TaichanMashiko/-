@@ -12,7 +12,7 @@ import {
 } from '../data/mathPrerequisites';
 
 interface PrerequisiteFollowUpCardProps {
-  subject?: '数学Ⅰ' | '数学Ⅱ';
+  subject?: '数学Ⅰ' | '数学Ⅱ' | '数学B';
   chapter: number;
   topicText: string;
   onClose?: () => void;

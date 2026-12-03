@@ -18,7 +18,11 @@ import {
   persistLectureSession,
   persistSlideKnowhow,
 } from '../services/lectureStore';
-import { getDeckById, getSlideMeta } from '../services/materialsService';
+import {
+  getDeckById,
+  getSlideMeta,
+  resolveMathSubject,
+} from '../services/materialsService';
 import type {
   LectureSession,
   RichLectureNote,
@@ -1348,10 +1352,10 @@ export function RichLectureNoteView({
               >
                 <SlideAiTutorDrawer
                   roomId={localSession.roomId}
-                  subject={
-                    deck?.subject ||
-                    (localSession.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ')
-                  }
+                  subject={resolveMathSubject(
+                    deck?.subject,
+                    localSession.deckId
+                  )}
                   chapter={localSession.chapter}
                   deckTitle={localSession.deckTitle}
                   slideBadge={currentSlide.badge}
@@ -1377,10 +1381,10 @@ export function RichLectureNoteView({
             <div className="w-full">
               <SlideAiTutorDrawer
                 roomId={localSession.roomId}
-                subject={
-                  deck?.subject ||
-                  (localSession.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ')
-                }
+                subject={resolveMathSubject(
+                  deck?.subject,
+                  localSession.deckId
+                )}
                 chapter={localSession.chapter}
                 deckTitle={localSession.deckTitle}
                 slideBadge={currentSlide.badge}

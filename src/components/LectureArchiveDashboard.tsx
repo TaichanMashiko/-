@@ -28,7 +28,11 @@ import {
   subscribeSlideKnowhow,
   toggleNoteCommentResolved,
 } from '../services/lectureStore';
-import { getDeckById, getSlideMeta } from '../services/materialsService';
+import {
+  getDeckById,
+  getSlideMeta,
+  resolveMathSubject,
+} from '../services/materialsService';
 import type {
   LectureSession,
   MessageData,
@@ -131,7 +135,7 @@ export function LectureArchiveDashboard({
   // Extract tags for each session: Subject, Chapter/Field, Worksheet range, AI tags
   const getSessionTags = (s: LectureSession): string[] => {
     const deck = getDeckById(s.deckId);
-    const subject = deck?.subject || (s.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ');
+    const subject = resolveMathSubject(deck?.subject, s.deckId);
     const wsRange = resolveWorksheetRange(s);
     const tags = new Set<string>();
     tags.add(subject);
@@ -268,7 +272,7 @@ export function LectureArchiveDashboard({
       let aiHint: string | undefined;
       if (role === 'student') {
         aiHint = await generateCommentHint({
-          subject: deck?.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ',
+          subject: resolveMathSubject(deck?.subject, session.deckId),
           deckTitle: session.deckTitle,
           chapter: session.chapter,
           topic: session.chapterName || session.deckTitle,

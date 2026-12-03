@@ -2,7 +2,16 @@ import manifestData from '../data/materialsManifest.json';
 import testsManifestData from '../data/testsManifest.json';
 import type { DeckInfo, MaterialsManifest, SlideMetadata } from '../types';
 
-export type MathSubject = '数学Ⅰ' | '数学Ⅱ';
+export type MathSubject = '数学Ⅰ' | '数学Ⅱ' | '数学B';
+
+export function resolveMathSubject(
+  subject?: string | null,
+  deckId?: string | null
+): MathSubject {
+  if (subject === '数学B' || deckId?.startsWith('mb-')) return '数学B';
+  if (subject === '数学Ⅱ' || deckId?.startsWith('m2-')) return '数学Ⅱ';
+  return '数学Ⅰ';
+}
 
 export interface LinkedTestItem {
   id: string;
@@ -29,12 +38,12 @@ export function getAllDecks(): DeckInfo[] {
 }
 
 export function getAvailableSubjects(): MathSubject[] {
-  const set = new Set<MathSubject>();
+  const order: MathSubject[] = ['数学Ⅰ', '数学Ⅱ', '数学B'];
+  const present = new Set<MathSubject>();
   for (const d of getAllDecks()) {
-    if (d.subject === '数学Ⅱ') set.add('数学Ⅱ');
-    else set.add('数学Ⅰ');
+    present.add(resolveMathSubject(d.subject, d.id));
   }
-  const list = Array.from(set);
+  const list = order.filter((s) => present.has(s));
   return list.length > 0 ? list : ['数学Ⅰ'];
 }
 

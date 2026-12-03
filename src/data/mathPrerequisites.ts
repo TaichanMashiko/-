@@ -13,7 +13,7 @@ export interface PrerequisiteNode {
 }
 
 export interface TopicPrerequisiteChain {
-  subject: '数学Ⅰ' | '数学Ⅱ';
+  subject: '数学Ⅰ' | '数学Ⅱ' | '数学B';
   chapter: number;
   keywords: string[];
   topicLabel: string;
@@ -436,6 +436,103 @@ export const MATH_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
       },
     ],
   },
+  // ===================== 数学B =====================
+  {
+    subject: '数学B',
+    chapter: 1,
+    keywords: [
+      '数列',
+      '等差',
+      '等比',
+      'シグマ',
+      'Σ',
+      '階差',
+      '漸化式',
+      '数学的帰納法',
+      '群数列',
+    ],
+    topicLabel: '数列（等差・等比・Σ・漸化式・数学的帰納法）',
+    prerequisites: [
+      {
+        id: 'pre-mb-ch1-linear',
+        title: '1次関数・指数法則と規則性の式化',
+        grade: '中学2年〜数学Ⅱ',
+        summary:
+          '等差数列は「1次関数（公差＝傾き）」、等比数列は「指数（公比の累乗）」と同じ構造です。初項と公差・公比を n に代入して検算するクセをつけよう。',
+        formula: '等差: aₙ = a + (n-1)d ／ 等比: aₙ = a·rⁿ⁻¹',
+        miniCheck: {
+          question: '初項 3、公差 4 の等差数列の第 5 項は？',
+          choices: ['19', '23', '15', '20'],
+          answer: '19',
+          explanation: 'a₅ = 3 + (5 - 1)×4 = 3 + 16 = 19 です。',
+        },
+      },
+      {
+        id: 'pre-mb-ch1-sigma',
+        title: '展開・因数分解と和の記号 Σ の基本公式',
+        grade: '中学3年〜数学Ⅰ',
+        summary:
+          'Σ計算の仕上げでは通分と因数分解（共通因数 n(n+1) でくくる）がカギになります。展開しきらずに共通因数でくくると計算ミスが激減します。',
+        formula: 'Σk = n(n+1)/2、  Σk² = n(n+1)(2n+1)/6',
+        miniCheck: {
+          question: '1 + 2 + 3 + … + 10 の和は？',
+          choices: ['55', '50', '45', '60'],
+          answer: '55',
+          explanation: 'n(n+1)/2 = 10×11/2 = 55 です。',
+        },
+      },
+    ],
+  },
+  {
+    subject: '数学B',
+    chapter: 2,
+    keywords: [
+      '統計',
+      '確率分布',
+      '確率変数',
+      '期待値',
+      '分散',
+      '標準偏差',
+      '二項分布',
+      '正規分布',
+      '標本',
+      '母平均',
+      '推定',
+      '信頼区間',
+      '仮説検定',
+    ],
+    topicLabel: '統計的な推測（確率分布・正規分布・推定・仮説検定）',
+    prerequisites: [
+      {
+        id: 'pre-mb-ch2-data',
+        title: '平均値・分散・標準偏差の意味（数学Ⅰ データの分析）',
+        grade: '数学Ⅰ（第5章）',
+        summary:
+          '確率変数の期待値 E(X) は「重み付き平均」、分散 V(X) は「平均からの散らばりの2乗平均」、標準偏差 σ(X) は分散の正の平方根です。',
+        formula: 'V(X) = E(X²) - {E(X)}²、  σ(X) = √V(X)',
+        miniCheck: {
+          question: '分散 V(X) = 9 のとき、標準偏差 σ(X) はいくつ？',
+          choices: ['3', '81', '4.5', '9'],
+          answer: '3',
+          explanation: '標準偏差 σ(X) = √V(X) = √9 = 3 です。',
+        },
+      },
+      {
+        id: 'pre-mb-ch2-prob',
+        title: '反復試行の確率（数学A 確率）と正規分布の標準化',
+        grade: '数学A・数学B 基礎',
+        summary:
+          '二項分布 B(n, p) は反復試行の確率そのものです。正規分布 N(m, σ²) は Z = (X - m)/σ で標準正規分布 N(0, 1) に変換して表を読み取ります。',
+        formula: 'B(n,p): E(X)=np, V(X)=npq ／ 標準化: Z = (X - m) / σ',
+        miniCheck: {
+          question: '二項分布 B(100, 1/5) に従う確率変数 X の期待値 E(X) は？',
+          choices: ['20', '16', '25', '80'],
+          answer: '20',
+          explanation: 'E(X) = np = 100 × (1/5) = 20 です。',
+        },
+      },
+    ],
+  },
 ];
 
 /**
@@ -444,7 +541,7 @@ export const MATH_PREREQUISITE_CHAINS: TopicPrerequisiteChain[] = [
 export function findPrerequisitesForTopic(
   chapter: number,
   topicText: string,
-  subject: '数学Ⅰ' | '数学Ⅱ' = '数学Ⅰ'
+  subject: '数学Ⅰ' | '数学Ⅱ' | '数学B' = '数学Ⅰ'
 ): TopicPrerequisiteChain {
   const lower = (topicText || '').toLowerCase();
   const sameSubjectAndChapter = MATH_PREREQUISITE_CHAINS.filter(

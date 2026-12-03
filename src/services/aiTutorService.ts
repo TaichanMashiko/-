@@ -11,7 +11,11 @@ import type {
   StudentLearningLog,
 } from '../types';
 import { fetchSlideKnowhowForPrompt } from './lectureStore';
-import { getRecommendedTestsForTopic } from './materialsService';
+import {
+  getRecommendedTestsForTopic,
+  resolveMathSubject,
+  type MathSubject,
+} from './materialsService';
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
@@ -192,9 +196,7 @@ export async function generateLectureNotes(
     };
   }
 
-  const subject = (deck.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ') as
-    | '数学Ⅰ'
-    | '数学Ⅱ';
+  const subject = resolveMathSubject(deck.subject, deck.id);
   const recTests = getRecommendedTestsForTopic(
     deck.chapter,
     segments.map((s) => s.topic).join(' '),
@@ -660,7 +662,7 @@ function buildFallbackSegmentNote(seg: LectureSegment): string {
  * Generate an instant AI explanation/hint when a student posts "ここがわからない" on a note.
  */
 export async function generateCommentHint(params: {
-  subject?: '数学Ⅰ' | '数学Ⅱ';
+  subject?: MathSubject;
   deckTitle: string;
   chapter?: number;
   topic: string;
@@ -681,7 +683,7 @@ export async function generateCommentHint(params: {
     .join('、');
 
   try {
-    const prompt = `高校数学Ⅰの優しい先生として、生徒の疑問に4行以内でわかりやすくヒントを出してください。
+    const prompt = `高校${subject}の優しい先生として、生徒の疑問に4行以内でわかりやすくヒントを出してください。
 必ず「つまずきの原因になりやすい前提知識（中学数学や前の単元）」にも1文で触れてフォローしてください。
 単元: ${params.deckTitle} / テーマ: ${params.topic}
 関連する前提知識: ${prereqSummary}
@@ -700,7 +702,7 @@ export async function generateCommentHint(params: {
  * Generate 3 similar practice problems specifically for a selected page/topic ("このページの類題を解く").
  */
 export async function generateSimilarProblemsForPage(params: {
-  subject?: '数学Ⅰ' | '数学Ⅱ';
+  subject?: MathSubject;
   chapter: number;
   deckId: string;
   deckTitle: string;
@@ -709,7 +711,7 @@ export async function generateSimilarProblemsForPage(params: {
   worksheetPage: number;
   difficulty: 'basic' | 'standard' | 'challenge';
 }): Promise<AdaptiveProblem[]> {
-  const subject = params.subject ?? (params.deckId.startsWith('m2-') ? '数学Ⅱ' : '数学Ⅰ');
+  const subject = params.subject ?? resolveMathSubject(undefined, params.deckId);
   try {
     const prompt = `あなたは高校${subject}の先生です。生徒が「このページの類題を解きたい！」と言っています。
 以下のページ内容にぴったり合った4択の類題を3問作成してください。
@@ -955,6 +957,70 @@ function generateProceduralMath2Problem(
   };
 }
 
+function generateProceduralMathBProblem(
+  chapter: number,
+  deckId: string,
+  difficulty: 'basic' | 'standard' | 'challenge',
+  topicHint: string,
+  idx: number
+): AdaptiveProblem {
+  const id = `prob_mb_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+  if (chapter === 1) {
+    const a1 = randInt(2, 8);
+    const d = randInt(2, 6);
+    const n = randInt(6, 12);
+    const an = a1 + (n - 1) * d;
+    const ans = `${an}`;
+    return {
+      id,
+      chapter,
+      deckId,
+      topic: topicHint || '等差数列の一般項',
+      difficulty,
+      question: `初項 ${a1}、公差 ${d} の等差数列 {aₙ} について、第 ${n} 項 a_${n} の値を求めよ。`,
+      choices: [
+        ans,
+        `${a1 + n * d}`,
+        `${an - d}`,
+        `${a1 + (n - 1) * (d + 1)}`,
+      ].sort(() => Math.random() - 0.5),
+      answer: ans,
+      hints: [
+        '等差数列の一般項は aₙ = a₁ + (n - 1)d です。',
+        `a₁ = ${a1}, d = ${d}, n = ${n} を代入して計算します。`,
+      ],
+      explanation: `a_${n} = ${a1} + (${n} - 1) × ${d} = ${a1} + ${(n - 1) * d} = ${an} です。`,
+      source: 'generator',
+    };
+  }
+  // Chapter 2: 統計的な推測（二項分布の期待値・分散）
+  const nTrials = randInt(4, 10) * 10;
+  const pDen = [2, 4, 5][randInt(0, 2)];
+  const expVal = nTrials / pDen;
+  const ans = `${expVal}`;
+  return {
+    id,
+    chapter,
+    deckId,
+    topic: topicHint || '二項分布の期待値',
+    difficulty,
+    question: `二項分布 B(${nTrials}, 1/${pDen}) に従う確率変数 X の期待値 E(X) を求めよ。`,
+    choices: [
+      ans,
+      `${expVal + 5}`,
+      `${Math.max(1, expVal - 4)}`,
+      `${nTrials}`,
+    ].sort(() => Math.random() - 0.5),
+    answer: ans,
+    hints: [
+      '二項分布 B(n, p) に従う確率変数 X の期待値は E(X) = np です。',
+      `n = ${nTrials}, p = 1/${pDen} を掛け合わせましょう。`,
+    ],
+    explanation: `E(X) = np = ${nTrials} × (1/${pDen}) = ${expVal} です。`,
+    source: 'generator',
+  };
+}
+
 function generateProceduralProblem(
   chapter: number,
   deckId: string,
@@ -962,6 +1028,9 @@ function generateProceduralProblem(
   topicHint: string,
   idx: number
 ): AdaptiveProblem {
+  if (deckId.startsWith('mb-')) {
+    return generateProceduralMathBProblem(chapter, deckId, difficulty, topicHint, idx);
+  }
   if (deckId.startsWith('m2-')) {
     return generateProceduralMath2Problem(chapter, deckId, difficulty, topicHint, idx);
   }

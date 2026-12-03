@@ -34,6 +34,7 @@ import {
   getDeckById,
   getMainDecks,
   getTestsForChapter,
+  resolveMathSubject,
   type MathSubject,
 } from '../services/materialsService';
 import type {
@@ -87,7 +88,7 @@ export function StudentStudyHub({
     [room?.activeDeckId, sessions]
   );
   const [selectedSubject, setSelectedSubject] = useState<MathSubject>(
-    () => (initialDeck?.subject === '数学Ⅱ' ? '数学Ⅱ' : '数学Ⅰ')
+    () => resolveMathSubject(initialDeck?.subject, initialDeck?.id)
   );
   const mainDecks = useMemo(
     () => getMainDecks(selectedSubject),
